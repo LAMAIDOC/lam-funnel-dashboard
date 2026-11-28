@@ -157,6 +157,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
   <nav class="lf-tabs" id="lf-tabs" role="tablist" aria-label="Dashboard sections">
     <button type="button" class="lf-tab" role="tab" data-tab="paid" aria-selected="true">Paid Conversions</button>
     <button type="button" class="lf-tab" role="tab" data-tab="ai" aria-selected="false">AI checks</button>
+    <button type="button" class="lf-tab" role="tab" data-tab="trials" aria-selected="false">Trials</button>
   </nav>
 
   <div class="lf-controls" id="lf-range" data-draw="range"></div>
@@ -447,6 +448,87 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     </ul>
   </details>
   </div>
+
+  <div class="lf-tabpane" id="lf-tab-trials" hidden>
+  <section class="lf-kpis" id="lf-tr-kpis">
+    <div class="lf-card lf-kpi"><div class="lf-label">Trials started</div><div class="lf-val" data-draw="tr-k-n">—</div><div class="lf-hint" data-draw="tr-k-n-h">—</div></div>
+    <div class="lf-card lf-kpi"><div class="lf-label">Cancelled within 48 hours</div><div class="lf-val" data-draw="tr-k-c48">—</div><div class="lf-hint" data-draw="tr-k-c48-h">—</div></div>
+    <div class="lf-card lf-kpi"><div class="lf-label">Trial to paid</div><div class="lf-val" data-draw="tr-k-conv">—</div><div class="lf-hint" data-draw="tr-k-conv-h">—</div></div>
+    <div class="lf-card lf-kpi"><div class="lf-label">Successful check in the first hour</div><div class="lf-val" data-draw="tr-k-ok1">—</div><div class="lf-hint" data-draw="tr-k-ok1-h">—</div></div>
+    <div class="lf-card lf-kpi"><div class="lf-label">Median time to first successful check</div><div class="lf-val" data-draw="tr-k-med">—</div><div class="lf-hint">From the trial start, parents who got one</div></div>
+  </section>
+
+  <div class="lf-two">
+    <section class="lf-card">
+      <h2>When trials get cancelled</h2>
+      <p class="lf-note">Hours from the trial start to the cancellation, by trial length. Share = of that length’s cancellations.</p>
+      <div class="lf-tablewrap">
+      <table class="lf-table">
+        <thead data-draw="tr-timing-head"></thead>
+        <tbody data-draw="tr-timing"></tbody>
+      </table>
+      </div>
+      <p class="lf-note lf-gap" data-draw="tr-timing-note">—</p>
+    </section>
+    <section class="lf-card">
+      <h2>Trial to paid</h2>
+      <p class="lf-note">Trials that have ended. Benchmark: health &amp; fitness apps, median 37.7%, top quarter above 51.4%.</p>
+      <p class="lf-note" data-draw="tr-conv-note"></p>
+      <div class="lf-tablewrap">
+      <table class="lf-table">
+        <thead><tr><th>Trial length</th><th>Ended</th><th>Paid</th><th>Cancelled</th><th>Ended unpaid</th><th>Trial to paid</th></tr></thead>
+        <tbody data-draw="tr-conv"></tbody>
+      </table>
+      </div>
+    </section>
+  </div>
+
+  <section class="lf-card">
+    <h2>First 24 hours after the trial starts</h2>
+    <p class="lf-note">Parents can only run a check once the trial starts (hard paywall). Grouped by what happened with checks in the first 24 hours, or until they cancelled.</p>
+    <div class="lf-tablewrap">
+    <table class="lf-table">
+      <thead><tr><th>What happened with checks</th><th>Trials</th><th>Share</th><th>Successful check in the first hour</th><th>Median time to it</th><th>Cancelled within 48 hours</th><th>Paid</th></tr></thead>
+      <tbody data-draw="tr-groups"></tbody>
+    </table>
+    </div>
+    <p class="lf-note lf-gap" data-draw="tr-groups-note">—</p>
+  </section>
+
+  <section class="lf-card">
+    <h2>Where the time went</h2>
+    <p class="lf-note">Minutes per parent on each part of the app. Mixpanel gives screen time by the hour, so “first hour” can include up to an hour more. The paywall itself records no screen time.</p>
+    <div class="lf-tablewrap">
+    <table class="lf-table">
+      <thead><tr><th>Part of the app</th><th>Used in the first hour</th><th>Minutes, first hour</th><th>Minutes, first 24 hours</th><th>First 24 h: got a successful check</th><th>First 24 h: didn’t</th></tr></thead>
+      <tbody data-draw="tr-screens"></tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="lf-card">
+    <h2>Parents who cancelled within 48 hours</h2>
+    <p class="lf-note" data-draw="tr-list-note">—</p>
+    <div class="lf-tablewrap">
+    <table class="lf-table">
+      <thead data-draw="tr-list-head"></thead>
+      <tbody data-draw="tr-list"></tbody>
+    </table>
+    </div>
+  </section>
+
+  <details class="lf-foot" id="lf-tr-notes">
+    <summary>How trials are counted</summary>
+    <ul>
+      <li>Source: live (production) App Store trials from RevenueCat, in Mixpanel; Apple test purchases left out. Dates follow the trial start (UTC) and the date controls above.</li>
+      <li>Each trial is matched to the parent’s app activity by their Mixpanel account. That works for trials from Nov 8, 2026 on; earlier trials mostly show as “Activity not visible”.</li>
+      <li>Paid = the trial converted. Ended unpaid = the trial ran out without a payment or a cancellation (usually a failed payment).</li>
+      <li>“Got a successful check” = an AI check returned a result. “Only errors” = every result was an error. “Tried, no result” = opened or recorded a check (3+ taps) without a result. “Didn’t try a check” = fewer taps than that.</li>
+      <li>Benchmarks: RevenueCat, State of Subscription Apps 2026, as quoted in the post Chad shared — share of trial cancellations on day 0: 3-day 55.4%, 7-day 39.8%, 14-day 35.7%, 30-day 31.1%; health &amp; fitness trial to paid: median 37.7%, top quarter 51.4%. “Within 24 hours” here is 24 hours from the trial start, not the calendar day.</li>
+      <li>“Watch” opens the parent’s Mixpanel replay at the trial start (Mixpanel login needed); the parent’s later sessions are listed on the same Mixpanel page. Replays are kept about 30 days.</li>
+    </ul>
+  </details>
+  </div>
 </div>
 
 <script>
@@ -665,6 +747,117 @@ dash.calc('ai_outcomes', {
     return Array.from(m, ([outcome, n]) => ({outcome, n, share: rows.length ? n / rows.length : null}))
       .sort((a, b) => window.lfAiOutcome(a.outcome).rank - window.lfAiOutcome(b.outcome).rank || b.n - a.n);
   },
+});
+
+
+// ---- Trials tab ----
+window.lfTrGroups = [
+  ['success', 'Got a successful check', 'lf-status-on'],
+  ['errors', 'Only errors', 'lf-status-below'],
+  ['tried', 'Tried, no result', 'lf-status-close'],
+  ['never', 'Didn’t try a check', 'lf-status-flat'],
+  [null, 'Activity not visible', 'lf-status-flat'],
+];
+window.lfTrScreens = ['LIA', 'Checks', 'Trackers', 'Bloom', 'Home', 'Onboarding', 'Other'];
+window.lfTrScreenLabel = {LIA: 'LIA chat', Checks: 'AI checks', Trackers: 'Trackers', Bloom: 'Bloom', Home: 'Home', Onboarding: 'Onboarding & sign-up', Other: 'Profile & settings'};
+window.lfTrDay0 = {3: 0.554, 7: 0.398, 14: 0.357, 30: 0.311};
+window.lfTrBuckets = [['Within 1 hour', 0, 1], ['1–24 hours', 1, 24], ['24–48 hours', 24, 48], ['Day 3 to 7', 48, 168], ['After day 7', 168, 1e9]];
+window.lfTrNow = () => Date.now() / 1000;
+
+dash.calc('tr_rows', {
+  title: 'Trials in the chosen dates',
+  description: 'One row per App Store free trial whose start (UTC day) is in the date range.',
+  inputs: ['trials'],
+  fn: (rows) => { const p = dash.params(); return rows.filter((r) => (!p.from || r.date >= p.from) && (!p.to || r.date <= p.to)); },
+});
+
+dash.calc('tr_kpis', {
+  title: 'Trial headline numbers',
+  description: 'Trials, cancelled within 48 hours, trial-to-paid on ended trials, share of visible trials with a successful check within 60 minutes, median minutes to the first successful check.',
+  inputs: ['tr_rows'],
+  fn: (rows) => {
+    const now = window.lfTrNow();
+    const old48 = rows.filter((r) => r.ts + 48 * 3600 <= now);
+    const c48 = rows.filter((r) => r.cancel_h != null && r.cancel_h < 48);
+    const ended = rows.filter((r) => r.status !== 'in_trial');
+    const paid = rows.filter((r) => r.status === 'paid');
+    const seen = rows.filter((r) => r.seen);
+    const ok1 = seen.filter((r) => r.first_ok_min != null && r.first_ok_min <= 60);
+    const oks = rows.filter((r) => r.first_ok_min != null);
+    const cancels = rows.filter((r) => r.cancel_h != null);
+    return [{n: rows.length, in_trial: rows.length - ended.length, c48: c48.length, c48_rate: old48.length ? c48.filter((r) => r.ts + 48 * 3600 <= now).length / old48.length : null,
+      c48_of_cancels: cancels.length ? c48.length / cancels.length : null, ended: ended.length, paid: paid.length, conv: ended.length ? paid.length / ended.length : null,
+      seen: seen.length, ok1: ok1.length, ok1_rate: seen.length ? ok1.length / seen.length : null, med_ok: oks.length ? d3.median(oks, (r) => r.first_ok_min) : null}];
+  },
+});
+
+dash.calc('tr_timing', {
+  title: 'When trials get cancelled',
+  description: 'Cancellations by hours from the trial start, per trial length (days): count and share of that length’s cancellations.',
+  inputs: ['tr_rows'],
+  fn: (rows) => {
+    const lens = Array.from(new Set(rows.map((r) => r.days))).sort((a, b) => b - a);
+    const c = rows.filter((r) => r.cancel_h != null);
+    return window.lfTrBuckets.map(([label, lo, hi]) => {
+      const o = {bucket: label};
+      lens.forEach((L) => {
+        const all = c.filter((r) => r.days === L);
+        const n = all.filter((r) => r.cancel_h >= lo && r.cancel_h < hi).length;
+        o['n_' + L] = n; o['share_' + L] = all.length ? n / all.length : null;
+      });
+      return o;
+    });
+  },
+});
+
+dash.calc('tr_conv', {
+  title: 'Trial to paid by trial length',
+  description: 'Per trial length: started, still in trial, ended, paid, cancelled, ended unpaid, and paid out of ended.',
+  inputs: ['tr_rows'],
+  fn: (rows) => Array.from(new Set(rows.map((r) => r.days))).sort((a, b) => b - a).map((L) => {
+    const a = rows.filter((r) => r.days === L);
+    const cnt = (s) => a.filter((r) => r.status === s).length;
+    const ended = a.length - cnt('in_trial');
+    return {days: L, started: a.length, in_trial: cnt('in_trial'), ended, paid: cnt('paid'), cancelled: cnt('cancelled'), lapsed: cnt('lapsed'), conv: ended ? cnt('paid') / ended : null};
+  }),
+});
+
+dash.calc('tr_groups', {
+  title: 'What happened with checks in the first 24 hours',
+  description: 'Trials per check group, share, successful check within 60 minutes, median minutes to it, cancelled within 48 hours (trials older than 48 hours), paid.',
+  inputs: ['tr_rows'],
+  fn: (rows) => {
+    const now = window.lfTrNow();
+    return window.lfTrGroups.map(([g, label]) => {
+      const a = rows.filter((r) => (r.group || null) === g);
+      const old = a.filter((r) => r.ts + 48 * 3600 <= now);
+      const oks = a.filter((r) => r.first_ok_min != null);
+      return {group: g, label, n: a.length, share: rows.length ? a.length / rows.length : null,
+        ok1: oks.filter((r) => r.first_ok_min <= 60).length, med_ok: oks.length ? d3.median(oks, (r) => r.first_ok_min) : null,
+        c48: old.filter((r) => r.cancel_h != null && r.cancel_h < 48).length, c48_base: old.length, paid: a.filter((r) => r.status === 'paid').length};
+    }).filter((r) => r.n);
+  },
+});
+
+dash.calc('tr_screens', {
+  title: 'Minutes per part of the app, first hour and first 24 hours',
+  description: 'Visible trials only: share using each part in the first hour, average minutes in the first hour and 24 hours, and 24-hour average for parents with and without a successful check.',
+  inputs: ['tr_rows'],
+  fn: (rows) => {
+    const seen = rows.filter((r) => r.seen);
+    const ok = seen.filter((r) => r.group === 'success');
+    const no = seen.filter((r) => r.group !== 'success');
+    const avg = (a, k, i) => a.length ? d3.sum(a, (r) => (r[k] || [])[i] || 0) / a.length : null;
+    return window.lfTrScreens.map((s, i) => ({part: s, used1: seen.length ? seen.filter((r) => ((r.m1 || [])[i] || 0) > 0).length / seen.length : null,
+      m1: avg(seen, 'm1', i), m24: avg(seen, 'm24', i), m24_ok: avg(ok, 'm24', i), m24_no: avg(no, 'm24', i)}));
+  },
+});
+
+dash.calc('tr_list', {
+  title: 'Trials cancelled within 48 hours',
+  description: 'Trials cancelled less than 48 hours after they started, newest first.',
+  inputs: ['tr_rows'],
+  fn: (rows) => rows.filter((r) => r.cancel_h != null && r.cancel_h < 48).slice().sort((a, b) => b.ts - a.ts),
 });
 
 window.lfTopic = (adset) => {
@@ -1238,6 +1431,118 @@ dash.calc('daily_chart', {
     el.appendChild(b);
   });
 
+
+  // ---- Trials tab ----
+  const trK = () => row0('tr_kpis');
+  const trMin = (m) => m == null ? '—' : m < 1 ? '<1 min' : m < 90 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h';
+  const trHours = (h) => h == null ? '—' : h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? h.toFixed(h < 10 ? 1 : 0) + ' h' : (h / 24).toFixed(1) + ' days';
+  const trM = (v) => v == null ? '—' : v.toFixed(1);
+  const tdRow = (tb, cells, cls) => { const tr = document.createElement('tr'); if (cls) tr.className = cls; cells.forEach((t) => { const td = document.createElement('td'); if (t instanceof Node) td.appendChild(t); else td.textContent = t; tr.appendChild(td); }); tb.appendChild(tr); return tr; };
+  const trEmpty = (tb, cols, text) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = cols; td.className = 'lf-empty'; td.textContent = text; tr.appendChild(td); tb.appendChild(tr); };
+  dash.draw('tr-k-n', (el) => { const k = trK(); put(el, k ? F.n(k.n) : null); });
+  dash.draw('tr-k-n-h', (el) => { const k = trK(); put(el, k ? F.n(k.in_trial) + ' still in trial' : '—'); });
+  dash.draw('tr-k-c48', (el) => { const k = trK(); put(el, k ? F.n(k.c48) : null); });
+  dash.draw('tr-k-c48-h', (el) => { const k = trK(); put(el, k && k.c48_rate != null ? F.pct(k.c48_rate) + ' of trials · ' + (k.c48_of_cancels != null ? F.pct(k.c48_of_cancels) + ' of cancellations' : '') : '—'); });
+  dash.draw('tr-k-conv', (el) => { const k = trK(); put(el, k && k.conv != null ? F.pct(k.conv) : null); });
+  dash.draw('tr-k-conv-h', (el) => { const k = trK(); put(el, k ? F.n(k.paid) + ' of ' + F.n(k.ended) + ' ended trials · health median 37.7%' : '—'); });
+  dash.draw('tr-k-ok1', (el) => { const k = trK(); put(el, k && k.ok1_rate != null ? F.pct(k.ok1_rate) : null); });
+  dash.draw('tr-k-ok1-h', (el) => { const k = trK(); put(el, k ? F.n(k.ok1) + ' of ' + F.n(k.seen) + ' trials with visible activity' : '—'); });
+  dash.draw('tr-k-med', (el) => { const k = trK(); put(el, k ? trMin(k.med_ok) : null); });
+
+  const trLens = () => { const d = dash.data('tr_conv'); return d.status === 'ok' && d.data ? d.data.map((r) => r.days) : []; };
+  dash.draw('tr-timing-head', (el) => {
+    const tr = document.createElement('tr');
+    ['Cancelled after'].concat(trLens().flatMap((L) => [L + '-day trial', 'Share'])).forEach((t) => { const th = document.createElement('th'); th.textContent = t; tr.appendChild(th); });
+    el.replaceChildren(tr);
+  });
+  dash.draw('tr-timing', (tb) => {
+    const d = dash.data('tr_timing'); tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    const lens = trLens();
+    if (!lens.length) { trEmpty(tb, 1, 'No trials in these dates.'); return; }
+    d.data.forEach((r) => tdRow(tb, [r.bucket].concat(lens.flatMap((L) => [F.n(r['n_' + L]), r['share_' + L] == null ? '—' : F.pct(r['share_' + L])]))));
+    tdRow(tb, ['RevenueCat benchmark: day 0'].concat(lens.flatMap((L) => ['', window.lfTrDay0[L] != null ? F.pct(window.lfTrDay0[L]) : '—'])), 'lf-total');
+  });
+  dash.draw('tr-timing-note', (el) => {
+    const d = dash.data('tr_timing');
+    if (d.status !== 'ok' || !d.data || !d.data.length) { el.textContent = ''; return; }
+    const parts = trLens().map((L) => { const a = d.data[0]['share_' + L] || 0, b = d.data[1]['share_' + L] || 0, c = d.data[2]['share_' + L] || 0; return L + '-day: ' + F.pct(a + b) + ' within 24 hours, ' + F.pct(a + b + c) + ' within 48 hours'; });
+    el.textContent = parts.join(' · ') + '.';
+  });
+  dash.draw('tr-conv', (tb) => {
+    const d = dash.data('tr_conv'); tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    if (!d.data.length) { trEmpty(tb, 6, 'No trials in these dates.'); return; }
+    d.data.forEach((r) => { const tr = tdRow(tb, [r.days + '-day', F.n(r.ended), F.n(r.paid), F.n(r.cancelled), F.n(r.lapsed), r.conv == null ? '—' : F.pct(r.conv)]); if (r.conv != null && r.conv < 0.377) tr.lastChild.className = 'lf-bad'; });
+  });
+  dash.draw('tr-conv-note', (el) => {
+    const d = dash.data('tr_conv');
+    const rows = d.status === 'ok' && d.data ? d.data.filter((r) => r.in_trial) : [];
+    el.textContent = rows.length ? 'Still in trial: ' + rows.map((r) => F.n(r.in_trial) + ' on the ' + r.days + '-day trial').join(', ') + '.' : '';
+  });
+  const trPill = (g) => { const x = window.lfTrGroups.find((v) => v[0] === (g || null)) || window.lfTrGroups[4]; const s = document.createElement('span'); s.className = 'lf-status ' + x[2]; s.textContent = x[1]; return s; };
+  dash.draw('tr-groups', (tb) => {
+    const d = dash.data('tr_groups'); tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    if (!d.data.length) { trEmpty(tb, 7, 'No trials in these dates.'); return; }
+    d.data.forEach((r) => tdRow(tb, [trPill(r.group), F.n(r.n), F.pct(r.share), r.group === 'success' ? F.n(r.ok1) : '—', r.group === 'success' ? trMin(r.med_ok) : '—',
+      r.c48_base ? F.n(r.c48) + ' of ' + F.n(r.c48_base) + ' (' + F.pct(r.c48 / r.c48_base) + ')' : '—', F.n(r.paid)]));
+  });
+  dash.draw('tr-groups-note', (el) => {
+    const d = dash.data('tr_groups');
+    const g = (k) => d.status === 'ok' && d.data ? d.data.find((r) => r.group === k) : null;
+    const ok = g('success'); const rest = ['errors', 'tried', 'never'].map(g).filter(Boolean);
+    const rc = d3.sum(rest, (r) => r.c48), rb = d3.sum(rest, (r) => r.c48_base);
+    el.textContent = ok && ok.c48_base && rb ? 'Cancelled within 48 hours: ' + F.pct(ok.c48 / ok.c48_base) + ' of parents who got a successful check, against ' + F.pct(rc / rb) + ' of those who didn’t. Small numbers: read it as a direction.' : '';
+  });
+  dash.draw('tr-screens', (tb) => {
+    const d = dash.data('tr_screens'); tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    d.data.forEach((r) => tdRow(tb, [window.lfTrScreenLabel[r.part] || r.part, r.used1 == null ? '—' : F.pct(r.used1), trM(r.m1), trM(r.m24), trM(r.m24_ok), trM(r.m24_no)]));
+  });
+  const trHasLinks = () => { const d = dash.data('trials'); return d.status === 'ok' && d.data.some((r) => r.url); };
+  dash.draw('tr-list-note', (el) => {
+    const d = dash.data('tr_list'); const n = d.status === 'ok' && d.data ? d.data.length : 0;
+    el.textContent = F.n(n) + (n === 1 ? ' trial' : ' trials') + ', newest first. “Did” covers the first 24 hours or until they cancelled. ' + (trHasLinks() ? '“Watch” opens the Mixpanel replay at the trial start (Mixpanel login needed).' : 'Replay links are only on the private Claude dashboard.');
+  });
+  dash.draw('tr-list-head', (el) => {
+    const tr = document.createElement('tr');
+    ['Trial started', 'Plan', 'Cancelled after', 'Checks', 'Did', 'Most time on'].concat(trHasLinks() ? ['Replay'] : []).forEach((t) => { const th = document.createElement('th'); th.textContent = t; tr.appendChild(th); });
+    el.replaceChildren(tr);
+  });
+  dash.draw('tr-list', (tb) => {
+    const d = dash.data('tr_list'); tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    const links = trHasLinks();
+    if (!d.data.length) { trEmpty(tb, 7, 'No trials cancelled within 48 hours in these dates.'); return; }
+    const fmtWhen = (ts) => new Date(ts * 1000).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+    d.data.forEach((r) => {
+      let did = '—', top = '—';
+      if (r.seen) {
+        const bits = [];
+        if (r.tries) bits.push(r.tries + ' check taps');
+        if (r.ok) bits.push(r.ok + ' successful');
+        if (r.err) bits.push(r.err + ' error results');
+        if (r.lia) bits.push(r.lia + ' LIA chats');
+        if (r.trackers) bits.push(r.trackers + ' tracker entries');
+        if (r.bloom) bits.push(r.bloom + ' Bloom taps');
+        if (r.paywall) bits.push(r.paywall + ' paywall views');
+        did = bits.join(' · ') || 'Nothing recorded';
+        const m = r.m24 || []; let bi = -1, bv = 0;
+        m.forEach((v, i) => { if (v > bv && window.lfTrScreens[i] !== 'Onboarding') { bv = v; bi = i; } });
+        top = bi >= 0 ? (window.lfTrScreenLabel[window.lfTrScreens[bi]] + ' · ' + trM(bv) + ' min') : 'Onboarding only';
+      }
+      const tr = tdRow(tb, [fmtWhen(r.ts), r.plan + ' · ' + r.days + '-day', trHours(r.cancel_h), trPill(r.group), did, top]);
+      tr.children[4].className = 'lf-wrap'; tr.children[3].style.textAlign = 'left';
+      if (links) {
+        const td = document.createElement('td');
+        if (r.url && /^https:\/\/mixpanel\.com\//.test(r.url)) { const a = document.createElement('a'); a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'lf-adlink'; a.textContent = '▶ Watch'; td.appendChild(a); }
+        else td.textContent = '—';
+        tr.appendChild(td);
+      }
+    });
+  });
+
   dash.draw('target-rows', (tb) => {
     const d = dash.data('targets');
     tb.replaceChildren();
@@ -1514,12 +1819,13 @@ dash.calc('daily_chart', {
     document.querySelectorAll('#lf-tabs .lf-tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false'));
     document.querySelectorAll('#lf-tab-paid').forEach((p) => { p.hidden = t !== 'paid'; });
     document.querySelectorAll('#lf-tab-ai').forEach((p) => { p.hidden = t !== 'ai'; });
+    document.querySelectorAll('#lf-tab-trials').forEach((p) => { p.hidden = t !== 'trials'; });
     try { localStorage.setItem(KEY, t); } catch (e) {}
     window.dispatchEvent(new Event('resize'));
   };
   document.querySelectorAll('#lf-tabs .lf-tab').forEach((b) => b.addEventListener('click', () => set(b.dataset.tab)));
   let t = 'paid';
-  try { t = localStorage.getItem(KEY) === 'ai' ? 'ai' : 'paid'; } catch (e) {}
+  try { const s = localStorage.getItem(KEY); t = s === 'ai' || s === 'trials' ? s : 'paid'; } catch (e) {}
   set(t);
 })();
 </script>
@@ -1561,7 +1867,8 @@ dash.calc('daily_chart', {
     const subs = (d.subs || []).map(([id, pl, first_paid, payments, payments_kept, charged_usd, refunded_usd, st, off_date, days_to_off, next_due]) => ({id, plan: ['Monthly', 'Annual'][pl], first_paid, payments, payments_kept, charged_usd, refunded_usd, status: ST[st], off_date, days_to_off, next_due}));
     const AI = d.ai || {types: [], origins: [], outcomes: [], rows: []};
     const aichecks = AI.rows.map(([date, ts, t, o, oc, secs, retakes, url, offset], i) => ({id: 'c' + i, date, ts, type: AI.types[t], origin: AI.origins[o], outcome: AI.outcomes[oc], secs, retakes, offset: offset || 0, url: url || ''}));
-    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks});
+    const trials = d.trials || [];
+    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials});
   }
   async function tryPw(pw, remember) {
     try {
