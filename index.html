@@ -476,7 +476,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
       <p class="lf-note" data-draw="tr-conv-note"></p>
       <div class="lf-tablewrap">
       <table class="lf-table">
-        <thead><tr><th>Trial length</th><th>Ended</th><th>Paid</th><th>Cancelled</th><th>Ended unpaid</th><th>Trial to paid</th></tr></thead>
+        <thead><tr><th>Length</th><th>Ended</th><th>Paid</th><th>Cancelled</th><th>Retrying</th><th>Failed</th><th>To paid</th><th>Best case</th></tr></thead>
         <tbody data-draw="tr-conv"></tbody>
       </table>
       </div>
@@ -522,7 +522,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     <ul>
       <li>Source: live (production) App Store trials from RevenueCat, in Mixpanel; Apple test purchases left out. Dates follow the trial start (UTC) and the date controls above.</li>
       <li>Each trial is matched to the parent’s app activity by their Mixpanel account. That works for trials from Nov 8, 2026 on; earlier trials mostly show as “Activity not visible”.</li>
-      <li>Paid = the trial converted. Ended unpaid = the trial ran out without a payment or a cancellation (usually a failed payment).</li>
+      <li>Paid = the trial converted (including payments Apple recovered later). Payment retrying = the trial ended without a payment or a cancellation and is still inside Apple’s 16-day billing grace period (Apple keeps retrying; the parent keeps access). Payment failed = the grace period ended without a payment. Trial to paid = paid ÷ settled trials (ended, minus those still retrying).</li>
       <li>“Got a successful check” = an AI check returned a result. “Only errors” = every result was an error. “Tried, no result” = opened or recorded a check (3+ taps) without a result. “Didn’t try a check” = fewer taps than that.</li>
       <li>Benchmarks: RevenueCat, State of Subscription Apps 2026, as quoted in the post Chad shared — share of trial cancellations on day 0: 3-day 55.4%, 7-day 39.8%, 14-day 35.7%, 30-day 31.1%; health &amp; fitness trial to paid: median 37.7%, top quarter 51.4%. “Within 24 hours” here is 24 hours from the trial start, not the calendar day.</li>
       <li>“Watch” opens the parent’s Mixpanel replay at the trial start (Mixpanel login needed); the parent’s later sessions are listed on the same Mixpanel page. Replays are kept about 30 days.</li>
@@ -763,6 +763,9 @@ window.lfTrScreenLabel = {LIA: 'LIA chat', Checks: 'AI checks', Trackers: 'Track
 window.lfTrDay0 = {3: 0.554, 7: 0.398, 14: 0.357, 30: 0.311};
 window.lfTrBuckets = [['Within 1 hour', 0, 1], ['1–24 hours', 1, 24], ['24–48 hours', 24, 48], ['Day 3 to 7', 48, 168], ['After day 7', 168, 1e9]];
 window.lfTrNow = () => Date.now() / 1000;
+window.lfTrGraceDays = 16;
+// Trials that ended with no payment and no cancellation: Apple retries the payment for the 16-day billing grace period.
+window.lfTrStatus = (r) => r.status !== 'lapsed' ? r.status : (window.lfTrNow() < r.ts + (r.days + window.lfTrGraceDays) * 86400 ? 'retrying' : 'failed');
 
 dash.calc('tr_rows', {
   title: 'Trials in the chosen dates',
@@ -779,14 +782,17 @@ dash.calc('tr_kpis', {
     const now = window.lfTrNow();
     const old48 = rows.filter((r) => r.ts + 48 * 3600 <= now);
     const c48 = rows.filter((r) => r.cancel_h != null && r.cancel_h < 48);
-    const ended = rows.filter((r) => r.status !== 'in_trial');
-    const paid = rows.filter((r) => r.status === 'paid');
+    const st = (r) => window.lfTrStatus(r);
+    const ended = rows.filter((r) => st(r) !== 'in_trial');
+    const paid = rows.filter((r) => st(r) === 'paid');
+    const retrying = rows.filter((r) => st(r) === 'retrying').length;
+    const settled = ended.length - retrying;
     const seen = rows.filter((r) => r.seen);
     const ok1 = seen.filter((r) => r.first_ok_min != null && r.first_ok_min <= 60);
     const oks = rows.filter((r) => r.first_ok_min != null);
     const cancels = rows.filter((r) => r.cancel_h != null);
     return [{n: rows.length, in_trial: rows.length - ended.length, c48: c48.length, c48_rate: old48.length ? c48.filter((r) => r.ts + 48 * 3600 <= now).length / old48.length : null,
-      c48_of_cancels: cancels.length ? c48.length / cancels.length : null, ended: ended.length, paid: paid.length, conv: ended.length ? paid.length / ended.length : null,
+      c48_of_cancels: cancels.length ? c48.length / cancels.length : null, ended: ended.length, settled, retrying, paid: paid.length, conv: settled ? paid.length / settled : null, conv_max: ended.length ? (paid.length + retrying) / ended.length : null,
       seen: seen.length, ok1: ok1.length, ok1_rate: seen.length ? ok1.length / seen.length : null, med_ok: oks.length ? d3.median(oks, (r) => r.first_ok_min) : null}];
   },
 });
@@ -812,13 +818,15 @@ dash.calc('tr_timing', {
 
 dash.calc('tr_conv', {
   title: 'Trial to paid by trial length',
-  description: 'Per trial length: started, still in trial, ended, paid, cancelled, ended unpaid, and paid out of ended.',
+  description: 'Per trial length: started, still in trial, ended, paid, cancelled, payment retrying (inside Apple’s 16-day grace period), payment failed (grace over), trial to paid out of settled trials (ended minus retrying), and the best case if every retry succeeds.',
   inputs: ['tr_rows'],
   fn: (rows) => Array.from(new Set(rows.map((r) => r.days))).sort((a, b) => b - a).map((L) => {
     const a = rows.filter((r) => r.days === L);
-    const cnt = (s) => a.filter((r) => r.status === s).length;
+    const cnt = (s) => a.filter((r) => window.lfTrStatus(r) === s).length;
     const ended = a.length - cnt('in_trial');
-    return {days: L, started: a.length, in_trial: cnt('in_trial'), ended, paid: cnt('paid'), cancelled: cnt('cancelled'), lapsed: cnt('lapsed'), conv: ended ? cnt('paid') / ended : null};
+    const settled = ended - cnt('retrying');
+    return {days: L, started: a.length, in_trial: cnt('in_trial'), ended, paid: cnt('paid'), cancelled: cnt('cancelled'), retrying: cnt('retrying'), failed: cnt('failed'),
+      conv: settled ? cnt('paid') / settled : null, conv_max: ended ? (cnt('paid') + cnt('retrying')) / ended : null};
   }),
 });
 
@@ -1444,7 +1452,7 @@ dash.calc('daily_chart', {
   dash.draw('tr-k-c48', (el) => { const k = trK(); put(el, k ? F.n(k.c48) : null); });
   dash.draw('tr-k-c48-h', (el) => { const k = trK(); put(el, k && k.c48_rate != null ? F.pct(k.c48_rate) + ' of trials · ' + (k.c48_of_cancels != null ? F.pct(k.c48_of_cancels) + ' of cancellations' : '') : '—'); });
   dash.draw('tr-k-conv', (el) => { const k = trK(); put(el, k && k.conv != null ? F.pct(k.conv) : null); });
-  dash.draw('tr-k-conv-h', (el) => { const k = trK(); put(el, k ? F.n(k.paid) + ' of ' + F.n(k.ended) + ' ended trials · health median 37.7%' : '—'); });
+  dash.draw('tr-k-conv-h', (el) => { const k = trK(); put(el, k ? F.n(k.paid) + ' of ' + F.n(k.settled) + ' settled trials' + (k.retrying ? ' · up to ' + F.pct(k.conv_max) + ' if ' + F.n(k.retrying) + ' payment retries succeed' : '') + ' · health median 37.7%' : '—'); });
   dash.draw('tr-k-ok1', (el) => { const k = trK(); put(el, k && k.ok1_rate != null ? F.pct(k.ok1_rate) : null); });
   dash.draw('tr-k-ok1-h', (el) => { const k = trK(); put(el, k ? F.n(k.ok1) + ' of ' + F.n(k.seen) + ' trials with visible activity' : '—'); });
   dash.draw('tr-k-med', (el) => { const k = trK(); put(el, k ? trMin(k.med_ok) : null); });
@@ -1472,13 +1480,17 @@ dash.calc('daily_chart', {
   dash.draw('tr-conv', (tb) => {
     const d = dash.data('tr_conv'); tb.replaceChildren();
     if (d.status !== 'ok' || !d.data) return;
-    if (!d.data.length) { trEmpty(tb, 6, 'No trials in these dates.'); return; }
-    d.data.forEach((r) => { const tr = tdRow(tb, [r.days + '-day', F.n(r.ended), F.n(r.paid), F.n(r.cancelled), F.n(r.lapsed), r.conv == null ? '—' : F.pct(r.conv)]); if (r.conv != null && r.conv < 0.377) tr.lastChild.className = 'lf-bad'; });
+    if (!d.data.length) { trEmpty(tb, 8, 'No trials in these dates.'); return; }
+    d.data.forEach((r) => { const tr = tdRow(tb, [r.days + '-day', F.n(r.ended), F.n(r.paid), F.n(r.cancelled), F.n(r.retrying), F.n(r.failed), r.conv == null ? '—' : F.pct(r.conv), r.retrying && r.conv_max != null ? F.pct(r.conv_max) : '—']); if (r.conv != null && r.conv < 0.377) tr.children[6].className = 'lf-bad'; });
   });
   dash.draw('tr-conv-note', (el) => {
     const d = dash.data('tr_conv');
     const rows = d.status === 'ok' && d.data ? d.data.filter((r) => r.in_trial) : [];
-    el.textContent = rows.length ? 'Still in trial: ' + rows.map((r) => F.n(r.in_trial) + ' on the ' + r.days + '-day trial').join(', ') + '.' : '';
+    const all = d.status === 'ok' && d.data ? d.data : [];
+    const parts = [];
+    if (rows.length) parts.push('Still in trial: ' + rows.map((r) => F.n(r.in_trial) + ' on the ' + r.days + '-day trial').join(', ') + '.');
+    if (all.some((r) => r.retrying)) parts.push('Payment retrying = the first payment failed and Apple keeps retrying during the 16-day billing grace period; the parent keeps access. “To paid” leaves these out until they settle; “Best case” counts them as paid.');
+    el.textContent = parts.join(' ');
   });
   const trPill = (g) => { const x = window.lfTrGroups.find((v) => v[0] === (g || null)) || window.lfTrGroups[4]; const s = document.createElement('span'); s.className = 'lf-status ' + x[2]; s.textContent = x[1]; return s; };
   dash.draw('tr-groups', (tb) => {
