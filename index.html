@@ -497,6 +497,18 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
   </section>
 
   <section class="lf-card">
+    <h2>Day 0 Wellness Check</h2>
+    <p class="lf-note">Whether the parent started and completed the Day 0 checkup in the first 24 hours of the trial (or until they cancelled).</p>
+    <div class="lf-tablewrap">
+    <table class="lf-table">
+      <thead><tr><th>Day 0 checkup</th><th>Trials</th><th>Share</th><th>Cancelled within 48 hours</th><th>Paid</th></tr></thead>
+      <tbody data-draw="tr-wc"></tbody>
+    </table>
+    </div>
+    <p class="lf-note lf-gap" data-draw="tr-wc-note">—</p>
+  </section>
+
+  <section class="lf-card">
     <h2>First 24 hours after the trial starts</h2>
     <p class="lf-note">Parents can only run a check once the trial starts (hard paywall). Grouped by what happened with checks in the first 24 hours, or until they cancelled.</p>
     <div class="lf-tablewrap">
@@ -539,6 +551,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
       <li>“Got a successful check” = an AI check returned a result. “Only errors” = every result was an error. “Tried, no result” = opened or recorded a check (3+ taps) without a result. “Didn’t try a check” = fewer taps than that.</li>
       <li>Benchmarks: RevenueCat, State of Subscription Apps 2026, as quoted in the post Chad shared — share of trial cancellations on day 0: 3-day 55.4%, 7-day 39.8%, 14-day 35.7%, 30-day 31.1%; health &amp; fitness trial to paid: median 37.7%, top quarter 51.4%. “Within 24 hours” here is 24 hours from the trial start, not the calendar day.</li>
       <li>Notifications: from the app’s permission_status_changed event (notifications, live app), latest answer up to the end of the trial. “No answer recorded” = no event for that parent: the prompt didn’t show, or the event didn’t fire. The push_permission_status user property isn’t used: it is empty for almost every parent.</li>
+      <li>Day 0 Wellness Check: from the app’s rc_session_interaction event (live app), first 24 hours of the trial or until cancelled. Completed = a session completed; Started = opened or worked on but not completed. The same event carries the Regular Checkup in the current live app; sessions with a session number are the new Wellness Check.</li>
       <li>“Watch” opens the parent’s Mixpanel replay at the trial start (Mixpanel login needed); the parent’s later sessions are listed on the same Mixpanel page. Replays are kept about 30 days.</li>
     </ul>
   </details>
@@ -886,6 +899,22 @@ dash.calc('tr_push', {
       const a = rows.filter((r) => (r.push === undefined ? null : r.push) === k);
       const old = a.filter((r) => r.ts + 48 * 3600 <= now);
       return {push: k, label, n: a.length, share: rows.length ? a.length / rows.length : null,
+        c48: old.filter((r) => r.cancel_h != null && r.cancel_h < 48).length, c48_base: old.length, paid: a.filter((r) => window.lfTrStatus(r) === 'paid').length};
+    }).filter((r) => r.n);
+  },
+});
+
+window.lfTrWc = [['completed', 'Completed'], ['started', 'Started, not completed'], ['none', 'Didn’t start'], [null, 'Not visible']];
+dash.calc('tr_wc', {
+  title: 'Day 0 Wellness Check',
+  description: 'Trials by Day 0 checkup in the first 24 hours (completed / started / none / not visible): count, share, cancelled within 48 hours (trials older than 48 hours), paid, and how many were Wellness Check sessions.',
+  inputs: ['tr_rows'],
+  fn: (rows) => {
+    const now = window.lfTrNow();
+    return window.lfTrWc.map(([k, label]) => {
+      const a = rows.filter((r) => (r.wc === undefined ? null : r.wc) === k);
+      const old = a.filter((r) => r.ts + 48 * 3600 <= now);
+      return {wc: k, label, n: a.length, share: rows.length ? a.length / rows.length : null, fwc: a.filter((r) => r.wc_fwc).length,
         c48: old.filter((r) => r.cancel_h != null && r.cancel_h < 48).length, c48_base: old.length, paid: a.filter((r) => window.lfTrStatus(r) === 'paid').length};
     }).filter((r) => r.n);
   },
@@ -1495,6 +1524,17 @@ dash.calc('daily_chart', {
     if (!d) return;
     if (!d.length) { trEmpty(tb, 5, 'No trials in these dates.'); return; }
     d.forEach((r) => tdRow(tb, [r.label, F.n(r.n), F.pct(r.share), r.c48_base ? F.n(r.c48) + ' of ' + F.n(r.c48_base) + ' (' + F.pct(r.c48 / r.c48_base) + ')' : '—', F.n(r.paid)]));
+  });
+  dash.draw('tr-wc', (tb) => {
+    const d = dash.data('tr_wc'); tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    if (!d.data.length) { trEmpty(tb, 5, 'No trials in these dates.'); return; }
+    d.data.forEach((r) => tdRow(tb, [r.label, F.n(r.n), F.pct(r.share), r.c48_base ? F.n(r.c48) + ' of ' + F.n(r.c48_base) + ' (' + F.pct(r.c48 / r.c48_base) + ')' : '—', F.n(r.paid)]));
+  });
+  dash.draw('tr-wc-note', (el) => {
+    const d = dash.data('tr_wc'); const a = d.status === 'ok' && d.data ? d.data : [];
+    const fwc = d3.sum(a, (r) => r.fwc), used = d3.sum(a.filter((r) => r.wc === 'completed' || r.wc === 'started'), (r) => r.n);
+    el.textContent = a.length ? (fwc ? F.n(fwc) + ' of ' + F.n(used) + ' sessions were the new Wellness Check; the rest were the Regular Checkup.' : 'No trial parent has had the new Wellness Check yet: it is not in the live app. Until it is released, these rows count the Regular Checkup.') : '';
   });
   dash.draw('tr-push-note', (el) => {
     const d = trPushRows(); const g = (k) => d ? d.find((r) => r.push === k) : null;
