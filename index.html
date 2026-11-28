@@ -456,6 +456,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     <div class="lf-card lf-kpi"><div class="lf-label">Trial to paid</div><div class="lf-val" data-draw="tr-k-conv">—</div><div class="lf-hint" data-draw="tr-k-conv-h">—</div></div>
     <div class="lf-card lf-kpi"><div class="lf-label">Successful check in the first hour</div><div class="lf-val" data-draw="tr-k-ok1">—</div><div class="lf-hint" data-draw="tr-k-ok1-h">—</div></div>
     <div class="lf-card lf-kpi"><div class="lf-label">Median time to first successful check</div><div class="lf-val" data-draw="tr-k-med">—</div><div class="lf-hint">From the trial start, parents who got one</div></div>
+    <div class="lf-card lf-kpi"><div class="lf-label">Allowed notifications</div><div class="lf-val" data-draw="tr-k-push">—</div><div class="lf-hint" data-draw="tr-k-push-h">—</div></div>
   </section>
 
   <div class="lf-two">
@@ -482,6 +483,18 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
       </div>
     </section>
   </div>
+
+  <section class="lf-card">
+    <h2>Push notifications</h2>
+    <p class="lf-note">The parent’s answer to the iPhone notifications prompt by the end of the trial. Without permission, no push can bring them back during the trial.</p>
+    <div class="lf-tablewrap">
+    <table class="lf-table">
+      <thead><tr><th>Notifications</th><th>Trials</th><th>Share</th><th>Cancelled within 48 hours</th><th>Paid</th></tr></thead>
+      <tbody data-draw="tr-push"></tbody>
+    </table>
+    </div>
+    <p class="lf-note lf-gap" data-draw="tr-push-note">—</p>
+  </section>
 
   <section class="lf-card">
     <h2>First 24 hours after the trial starts</h2>
@@ -525,6 +538,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
       <li>Paid = the trial converted (including payments Apple recovered later). Payment retrying = the trial ended without a payment or a cancellation and is still inside Apple’s 16-day billing grace period (Apple keeps retrying; the parent keeps access). Payment failed = the grace period ended without a payment. Trial to paid = paid ÷ settled trials (ended, minus those still retrying).</li>
       <li>“Got a successful check” = an AI check returned a result. “Only errors” = every result was an error. “Tried, no result” = opened or recorded a check (3+ taps) without a result. “Didn’t try a check” = fewer taps than that.</li>
       <li>Benchmarks: RevenueCat, State of Subscription Apps 2026, as quoted in the post Chad shared — share of trial cancellations on day 0: 3-day 55.4%, 7-day 39.8%, 14-day 35.7%, 30-day 31.1%; health &amp; fitness trial to paid: median 37.7%, top quarter 51.4%. “Within 24 hours” here is 24 hours from the trial start, not the calendar day.</li>
+      <li>Notifications: from the app’s permission_status_changed event (notifications, live app), latest answer up to the end of the trial. “No answer recorded” = no event for that parent: the prompt didn’t show, or the event didn’t fire. The push_permission_status user property isn’t used: it is empty for almost every parent.</li>
       <li>“Watch” opens the parent’s Mixpanel replay at the trial start (Mixpanel login needed); the parent’s later sessions are listed on the same Mixpanel page. Replays are kept about 30 days.</li>
     </ul>
   </details>
@@ -858,6 +872,22 @@ dash.calc('tr_screens', {
     const avg = (a, k, i) => a.length ? d3.sum(a, (r) => (r[k] || [])[i] || 0) / a.length : null;
     return window.lfTrScreens.map((s, i) => ({part: s, used1: seen.length ? seen.filter((r) => ((r.m1 || [])[i] || 0) > 0).length / seen.length : null,
       m1: avg(seen, 'm1', i), m24: avg(seen, 'm24', i), m24_ok: avg(ok, 'm24', i), m24_no: avg(no, 'm24', i)}));
+  },
+});
+
+window.lfTrPush = [['granted', 'Allowed'], ['denied', 'Said no'], ['not_asked', 'No answer recorded'], [null, 'Not visible']];
+dash.calc('tr_push', {
+  title: 'Push notifications permission',
+  description: 'Trials by the parent’s latest answer to the notifications prompt by the end of the trial: count, share, cancelled within 48 hours (trials older than 48 hours), paid.',
+  inputs: ['tr_rows'],
+  fn: (rows) => {
+    const now = window.lfTrNow();
+    return window.lfTrPush.map(([k, label]) => {
+      const a = rows.filter((r) => (r.push === undefined ? null : r.push) === k);
+      const old = a.filter((r) => r.ts + 48 * 3600 <= now);
+      return {push: k, label, n: a.length, share: rows.length ? a.length / rows.length : null,
+        c48: old.filter((r) => r.cancel_h != null && r.cancel_h < 48).length, c48_base: old.length, paid: a.filter((r) => window.lfTrStatus(r) === 'paid').length};
+    }).filter((r) => r.n);
   },
 });
 
@@ -1456,6 +1486,24 @@ dash.calc('daily_chart', {
   dash.draw('tr-k-ok1', (el) => { const k = trK(); put(el, k && k.ok1_rate != null ? F.pct(k.ok1_rate) : null); });
   dash.draw('tr-k-ok1-h', (el) => { const k = trK(); put(el, k ? F.n(k.ok1) + ' of ' + F.n(k.seen) + ' trials with visible activity' : '—'); });
   dash.draw('tr-k-med', (el) => { const k = trK(); put(el, k ? trMin(k.med_ok) : null); });
+  const trPushRows = () => { const d = dash.data('tr_push'); return d.status === 'ok' && d.data ? d.data : null; };
+  const trPushSum = () => { const d = trPushRows(); if (!d) return null; const g = (k) => (d.find((r) => r.push === k) || {n: 0}).n; return {ok: g('granted'), linked: g('granted') + g('denied') + g('not_asked')}; };
+  dash.draw('tr-k-push', (el) => { const s = trPushSum(); put(el, s && s.linked ? F.pct(s.ok / s.linked) : null); });
+  dash.draw('tr-k-push-h', (el) => { const s = trPushSum(); put(el, s ? F.n(s.ok) + ' of ' + F.n(s.linked) + ' trial parents we can see' : '—'); });
+  dash.draw('tr-push', (tb) => {
+    const d = trPushRows(); tb.replaceChildren();
+    if (!d) return;
+    if (!d.length) { trEmpty(tb, 5, 'No trials in these dates.'); return; }
+    d.forEach((r) => tdRow(tb, [r.label, F.n(r.n), F.pct(r.share), r.c48_base ? F.n(r.c48) + ' of ' + F.n(r.c48_base) + ' (' + F.pct(r.c48 / r.c48_base) + ')' : '—', F.n(r.paid)]));
+  });
+  dash.draw('tr-push-note', (el) => {
+    const d = trPushRows(); const g = (k) => d ? d.find((r) => r.push === k) : null;
+    const a = g('granted'), n = g('not_asked');
+    const p = [];
+    if (n && a) p.push('No answer is recorded for ' + F.n(n.n) + ' trial parents against ' + F.n(a.n) + ' who allowed. Parents who answered did so within a minute or two of the trial starting, so the prompt is in onboarding; worth asking the developers why most trial parents have no answer.');
+    if (a && a.c48_base && n && n.c48_base) p.push('Cancelled within 48 hours: ' + F.pct(a.c48 / a.c48_base) + ' of those who allowed, against ' + F.pct(n.c48 / n.c48_base) + ' with no answer. Small numbers: read it as a direction.');
+    el.textContent = p.join(' ');
+  });
 
   const trLens = () => { const d = dash.data('tr_conv'); return d.status === 'ok' && d.data ? d.data.map((r) => r.days) : []; };
   dash.draw('tr-timing-head', (el) => {
