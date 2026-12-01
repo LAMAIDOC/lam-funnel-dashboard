@@ -1961,7 +1961,7 @@ dash.calc('daily_chart', {
     document.getElementById('lf-main').hidden = false;
     document.getElementById('lf-updated').textContent = 'Data updated ' + new Date(d.updated).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) + '. Refreshes about every 6 hours.';
     const plans = (d.plans || []).map(([date, pl, paid, paid_cancels, trial_cancels]) => ({date, plan: ['Monthly', 'Annual'][pl], paid, paid_cancels, trial_cancels}));
-    const FX = Object.assign({'2026-10': 1.3962, '2026-11': 1.4135}, d.fx || {});
+    const FX = Object.assign({'2026-10': 1.3962, '2026-11': 1.4135, '2026-12': 1.4203}, d.fx || {});
     const fx = Object.keys(FX).sort().map((month) => ({month, cad_per_usd: FX[month]}));
     const ST = ['renewing', 'off', 'ended', 'refunded'];
     const subs = (d.subs || []).map(([id, pl, first_paid, payments, payments_kept, charged_usd, refunded_usd, st, off_date, days_to_off, next_due]) => ({id, plan: ['Monthly', 'Annual'][pl], first_paid, payments, payments_kept, charged_usd, refunded_usd, status: ST[st], off_date, days_to_off, next_due}));
