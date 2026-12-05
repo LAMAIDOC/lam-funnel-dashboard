@@ -436,7 +436,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     <h3 class="lf-gap">Week by week</h3>
     <div class="lf-tablewrap">
     <table class="lf-table">
-      <thead><tr><th>Week of</th><th>Left while recording</th><th>Left right away</th><th>Walked away</th><th>Came back and quit</th><th>Kept trying</th></tr></thead>
+      <thead><tr><th>Week of</th><th>Left while recording</th><th>Within 15 sec</th><th>At 15–30 sec</th><th>No progress, kept restarting</th><th>Left on the Retake screen</th><th>Tapped Retake, then left</th></tr></thead>
       <tbody data-draw="ai-why-weeks"></tbody>
     </table>
     </div>
@@ -463,7 +463,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
       <li>“Left while recording”: recording started but the parent left before submitting. “Submitted, no result”: the scan was sent but no result came back. “Opened, didn’t start”: the check screen was opened only. If a replay recording stops in the middle of a check, that check also counts as left.</li>
       <li>Times are when the check started, shown in your time zone; dates in the filter are UTC days like the rest of the dashboard.</li>
       <li>“Watch” opens the Mixpanel replay 3 seconds before the check starts. It only opens for someone logged in to our Mixpanel account.</li>
-      <li>“Why parents leave while recording” reads the taps in each replay, from the first recording to the moment the parent left the check. Left right away: left within 15 seconds. Walked away: no tap for 30 seconds or more, and the replay ends there (app closed or phone locked). Came back and quit: no tap for 30 seconds or more, then the parent came back to the app and left the check. Kept trying: kept tapping and redoing the scan, then gave up. “Not known”: the replay is older than Mixpanel keeps (about 30 days) or had no taps. Shares are out of checks where the reason is known; a week with fewer than 5 known shows —.</li>
+      <li>“Why parents leave while recording”: the scan records by itself, restarts every 30 seconds while it makes no progress, and stops on a Retake screen (Retake or Cancel) when the 30 seconds run out with some progress. Read from each replay: Left within 15 seconds / at 15–30 seconds: time from the first recording to leaving. No progress, kept restarting: stayed past 30 seconds and the scan kept restarting (a new recording within 30 seconds each time), then left. Left on the Retake screen: no new recording for 30 seconds or more after the last one, so the scan stopped on the Retake screen, and the parent left without tapping Retake or Cancel. Tapped Retake, then left: made progress, tapped Retake at least once, then left. The Retake screen itself isn’t logged; it is inferred from the scan stopping. “Not known”: the replay is older than Mixpanel keeps (about 30 days). Shares are out of checks where the reason is known; a week with fewer than 5 known shows —.</li>
     </ul>
   </details>
   </div>
@@ -730,7 +730,8 @@ window.lfAiOutcome = (o) => {
   if (o === 'cancelled') return {label: 'Cancelled', cls: 'lf-status-close', rank: 5, err: false};
   return {label: 'Opened, didn’t start', cls: 'lf-status-flat', rank: 6, err: false};
 };
-window.lfWhy = [['quick', 'Left right away', 'Under 15 seconds after recording started'], ['away', 'Walked away', 'No tap for 30+ seconds, then the app closed or the phone locked'], ['back', 'Came back and quit', 'No tap for 30+ seconds, came back, then left'], ['trying', 'Kept trying', 'Kept tapping and redoing the scan, then gave up'], [null, 'Not known', 'Replay no longer kept by Mixpanel']];
+window.lfWhy = [['quick', 'Left within 15 seconds', 'Left as the camera started'], ['early', 'Left at 15–30 seconds', 'Before the first 30-second cycle ended'], ['loop', 'No progress, kept restarting', 'Stayed past 30 seconds; the scan never made progress and kept restarting, then they left'], ['prompt', 'Left on the Retake screen', 'Made some progress; the 30 seconds ran out and they left without tapping Retake or Cancel'], ['retake', 'Tapped Retake, then left', 'Made progress, tapped Retake at least once, then left'], [null, 'Not known', 'Replay no longer kept by Mixpanel']];
+window.lfWhyKeys = ['quick', 'early', 'loop', 'prompt', 'retake'];
 window.lfAiTypes = ['head', 'vitals', 'throat', 'skin', 'cough', 'lung'];
 window.lfAiList = (v) => (v ? String(v).split(',').filter(Boolean) : []);
 window.lfMmss = (s) => s == null ? '—' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
@@ -824,7 +825,7 @@ dash.calc('ai_why_weeks', {
     return Array.from(g, ([week, a]) => {
       const k = a.filter((r) => r.why);
       const o = {week, n: a.length, known: k.length};
-      ['quick', 'away', 'back', 'trying'].forEach((w) => { o[w] = k.length >= 5 ? k.filter((r) => r.why === w).length / k.length : null; });
+      window.lfWhyKeys.forEach((w) => { o[w] = k.length >= 5 ? k.filter((r) => r.why === w).length / k.length : null; });
       return o;
     }).sort((x, y) => (x.week < y.week ? 1 : -1));
   },
@@ -1545,10 +1546,10 @@ dash.calc('daily_chart', {
     const d = dash.data('ai_why_weeks');
     tb.replaceChildren();
     if (d.status !== 'ok' || !d.data) return;
-    if (!d.data.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'lf-empty'; td.textContent = 'No weeks in this range.'; tr.appendChild(td); tb.appendChild(tr); return; }
+    if (!d.data.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 7; td.className = 'lf-empty'; td.textContent = 'No weeks in this range.'; tr.appendChild(td); tb.appendChild(tr); return; }
     d.data.forEach((r) => {
       const tr = document.createElement('tr');
-      [F.day(new Date(r.week + 'T00:00:00Z')), F.n(r.n) + (r.known < r.n ? ' (' + F.n(r.known) + ' read)' : '')].concat(['quick', 'away', 'back', 'trying'].map((w) => r[w] == null ? '—' : F.pct(r[w])))
+      [F.day(new Date(r.week + 'T00:00:00Z')), F.n(r.n) + (r.known < r.n ? ' (' + F.n(r.known) + ' read)' : '')].concat(window.lfWhyKeys.map((w) => r[w] == null ? '—' : F.pct(r[w])))
         .forEach((t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
       tb.appendChild(tr);
     });
