@@ -424,6 +424,24 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     </section>
   </div>
 
+  <section class="lf-card" id="lf-ai-why-card">
+    <h2>Why parents leave while recording</h2>
+    <p class="lf-note" data-draw="ai-why-note">—</p>
+    <div class="lf-tablewrap">
+    <table class="lf-table">
+      <thead data-draw="ai-why-head"></thead>
+      <tbody data-draw="ai-why"></tbody>
+    </table>
+    </div>
+    <h3 class="lf-gap">Week by week</h3>
+    <div class="lf-tablewrap">
+    <table class="lf-table">
+      <thead><tr><th>Week of</th><th>Left while recording</th><th>Left right away</th><th>Walked away</th><th>Came back and quit</th><th>Kept trying</th></tr></thead>
+      <tbody data-draw="ai-why-weeks"></tbody>
+    </table>
+    </div>
+  </section>
+
   <section class="lf-card" id="lf-ai-list-card">
     <h2>Every check, newest first</h2>
     <p class="lf-note" data-draw="ai-list-note">—</p>
@@ -445,6 +463,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
       <li>“Left while recording”: recording started but the parent left before submitting. “Submitted, no result”: the scan was sent but no result came back. “Opened, didn’t start”: the check screen was opened only. If a replay recording stops in the middle of a check, that check also counts as left.</li>
       <li>Times are when the check started, shown in your time zone; dates in the filter are UTC days like the rest of the dashboard.</li>
       <li>“Watch” opens the Mixpanel replay 3 seconds before the check starts. It only opens for someone logged in to our Mixpanel account.</li>
+      <li>“Why parents leave while recording” reads the taps in each replay, from the first recording to the moment the parent left the check. Left right away: left within 15 seconds. Walked away: no tap for 30 seconds or more, and the replay ends there (app closed or phone locked). Came back and quit: no tap for 30 seconds or more, then the parent came back to the app and left the check. Kept trying: kept tapping and redoing the scan, then gave up. “Not known”: the replay is older than Mixpanel keeps (about 30 days) or had no taps. Shares are out of checks where the reason is known; a week with fewer than 5 known shows —.</li>
     </ul>
   </details>
   </div>
@@ -711,6 +730,7 @@ window.lfAiOutcome = (o) => {
   if (o === 'cancelled') return {label: 'Cancelled', cls: 'lf-status-close', rank: 5, err: false};
   return {label: 'Opened, didn’t start', cls: 'lf-status-flat', rank: 6, err: false};
 };
+window.lfWhy = [['quick', 'Left right away', 'Under 15 seconds after recording started'], ['away', 'Walked away', 'No tap for 30+ seconds, then the app closed or the phone locked'], ['back', 'Came back and quit', 'No tap for 30+ seconds, came back, then left'], ['trying', 'Kept trying', 'Kept tapping and redoing the scan, then gave up'], [null, 'Not known', 'Replay no longer kept by Mixpanel']];
 window.lfAiTypes = ['head', 'vitals', 'throat', 'skin', 'cough', 'lung'];
 window.lfAiList = (v) => (v ? String(v).split(',').filter(Boolean) : []);
 window.lfMmss = (s) => s == null ? '—' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
@@ -773,6 +793,40 @@ dash.calc('ai_outcomes', {
     const m = d3.rollup(rows, (v) => v.length, (r) => r.outcome);
     return Array.from(m, ([outcome, n]) => ({outcome, n, share: rows.length ? n / rows.length : null}))
       .sort((a, b) => window.lfAiOutcome(a.outcome).rank - window.lfAiOutcome(b.outcome).rank || b.n - a.n);
+  },
+});
+
+
+dash.calc('ai_why', {
+  title: 'Why parents left while recording',
+  description: 'Checks in ai_base that ended "Left while recording", grouped by why (quick, away, back, trying, or not known), with share of known, median seconds on the check, and the newest replay link.',
+  inputs: ['ai_base'],
+  fn: (rows) => {
+    const L = rows.filter((r) => r.outcome === 'left_recording');
+    const known = L.filter((r) => r.why);
+    return window.lfWhy.map(([k]) => {
+      const a = L.filter((r) => (r.why || null) === k).sort((x, y) => y.ts - x.ts);
+      const ex = k ? a.find((r) => r.url && /^https:\/\/mixpanel\.com\//.test(r.url)) : null;
+      return {why: k, n: a.length, share: k && known.length ? a.length / known.length : null,
+        median_secs: a.length ? d3.median(a, (r) => r.secs) : null, url: ex ? ex.url : '', offset: ex ? ex.offset : null};
+    }).filter((r) => r.n || r.why);
+  },
+});
+
+dash.calc('ai_why_weeks', {
+  title: 'Why parents left while recording, by week',
+  description: 'Per UTC week (Monday start): checks left while recording, and the share of each known reason.',
+  inputs: ['ai_base'],
+  fn: (rows) => {
+    const L = rows.filter((r) => r.outcome === 'left_recording');
+    const wk = (d) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 6) % 7); return t.toISOString().slice(0, 10); };
+    const g = d3.group(L, (r) => wk(r.date));
+    return Array.from(g, ([week, a]) => {
+      const k = a.filter((r) => r.why);
+      const o = {week, n: a.length, known: k.length};
+      ['quick', 'away', 'back', 'trying'].forEach((w) => { o[w] = k.length >= 5 ? k.filter((r) => r.why === w).length / k.length : null; });
+      return o;
+    }).sort((x, y) => (x.week < y.week ? 1 : -1));
   },
 });
 
@@ -1453,6 +1507,52 @@ dash.calc('daily_chart', {
 
   window.lfAiLimit = 100;
   const hasLinks = () => { const d = dash.data('aichecks'); return d.status === 'ok' && d.data.some((r) => r.url); };
+
+  dash.draw('ai-why-note', (el) => {
+    const d = dash.data('ai_why');
+    const rows = d.status === 'ok' && d.data ? d.data : [];
+    const n = d3.sum(rows, (r) => r.n), k = d3.sum(rows.filter((r) => r.why), (r) => r.n);
+    const types = window.lfAiList(dash.params().ai_types);
+    el.textContent = F.n(n) + ' checks ended “Left while recording”' + (types.length ? ' (' + types.join(', ') + ')' : ' (all checks; tap Head above to see head only)') + '. Reason read from the replay for ' + F.n(k) + '. Shares are out of those.';
+  });
+  dash.draw('ai-why-head', (el) => {
+    const tr = document.createElement('tr');
+    ['Why', 'What it means', 'Checks', 'Share', 'Typical time on the check'].concat(hasLinks() ? ['Example'] : []).forEach((t) => { const th = document.createElement('th'); th.textContent = t; tr.appendChild(th); });
+    el.replaceChildren(tr);
+  });
+  dash.draw('ai-why', (tb) => {
+    const d = dash.data('ai_why');
+    tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    const links = hasLinks();
+    const lab = new Map(window.lfWhy.map(([k, l, m]) => [k, [l, m]]));
+    if (!d3.sum(d.data, (r) => r.n)) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'lf-empty'; td.textContent = 'No checks left while recording in these dates.'; tr.appendChild(td); tb.appendChild(tr); return; }
+    d.data.forEach((r) => {
+      const tr = document.createElement('tr');
+      const c = (t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); return td; };
+      const [l, m] = lab.get(r.why);
+      const t0 = c(l); t0.style.textAlign = 'left'; t0.style.fontWeight = r.why ? '600' : '';
+      const t1 = c(m); t1.style.textAlign = 'left'; t1.className = 'lf-dash';
+      c(F.n(r.n)); c(r.share == null ? '—' : F.pct(r.share)); c(window.lfMmss(r.median_secs));
+      if (links) {
+        const td = c('');
+        if (r.url) { const a = document.createElement('a'); a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'lf-adlink'; a.textContent = '▶ Watch'; td.appendChild(a); } else td.textContent = '—';
+      }
+      tb.appendChild(tr);
+    });
+  });
+  dash.draw('ai-why-weeks', (tb) => {
+    const d = dash.data('ai_why_weeks');
+    tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    if (!d.data.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'lf-empty'; td.textContent = 'No weeks in this range.'; tr.appendChild(td); tb.appendChild(tr); return; }
+    d.data.forEach((r) => {
+      const tr = document.createElement('tr');
+      [F.day(new Date(r.week + 'T00:00:00Z')), F.n(r.n) + (r.known < r.n ? ' (' + F.n(r.known) + ' read)' : '')].concat(['quick', 'away', 'back', 'trying'].map((w) => r[w] == null ? '—' : F.pct(r[w])))
+        .forEach((t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+      tb.appendChild(tr);
+    });
+  });
   dash.draw('ai-list-note', (el) => {
     const d = dash.data('ai_rows');
     const n = d.status === 'ok' ? d.data.length : 0;
@@ -1966,7 +2066,7 @@ dash.calc('daily_chart', {
     const ST = ['renewing', 'off', 'ended', 'refunded'];
     const subs = (d.subs || []).map(([id, pl, first_paid, payments, payments_kept, charged_usd, refunded_usd, st, off_date, days_to_off, next_due]) => ({id, plan: ['Monthly', 'Annual'][pl], first_paid, payments, payments_kept, charged_usd, refunded_usd, status: ST[st], off_date, days_to_off, next_due}));
     const AI = d.ai || {types: [], origins: [], outcomes: [], rows: []};
-    const aichecks = AI.rows.map(([date, ts, t, o, oc, secs, retakes, url, offset], i) => ({id: 'c' + i, date, ts, type: AI.types[t], origin: AI.origins[o], outcome: AI.outcomes[oc], secs, retakes, offset: offset || 0, url: url || ''}));
+    const aichecks = AI.rows.map(([date, ts, t, o, oc, secs, retakes, url, offset, w], i) => ({id: 'c' + i, date, ts, type: AI.types[t], origin: AI.origins[o], outcome: AI.outcomes[oc], secs, retakes, offset: offset || 0, url: url || '', why: w == null || w < 0 ? null : (AI.whys || [])[w] || null}));
     const trials = d.trials || [];
     dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials});
   }
