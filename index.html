@@ -334,12 +334,14 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
       <button type="button" class="lf-btn" id="lf-ads-show" hidden>Show section</button>
     </div>
     <div id="lf-ads-body">
-    <p class="lf-note">Pick a level and, if you like, one campaign. At the Ad level, each ad has links to its Instagram and Facebook post, which open for anyone, no login needed. Sorted by spend until you click a column title. A few downloads that AppsFlyer couldn’t tie to an ad are left out, so totals here can sit slightly below the Meta row above.</p>
+    <p class="lf-note">Pick a level and, if you like, one campaign or one country. At the Ad level, each ad has links to its Instagram and Facebook post, which open for anyone, no login needed. Sorted by spend until you click a column title. A few downloads that AppsFlyer couldn’t tie to an ad are left out, so totals here can sit slightly below the Meta row above.</p>
     <div class="lf-controls lf-adcontrols" id="lf-ad-controls">
       <label class="lf-dash" for="lf-ad-level">Show by</label>
       <select class="dash-select" id="lf-ad-level" aria-label="Show by" data-draw="ad-level"></select>
       <label class="lf-dash" for="lf-ad-campaign">Campaign</label>
       <select class="dash-select" id="lf-ad-campaign" aria-label="Campaign" data-source="ads" data-draw="ad-campaign"></select>
+      <label class="lf-dash" for="lf-ad-country">Country</label>
+      <select class="dash-select" id="lf-ad-country" aria-label="Country" data-source="ads" data-draw="ad-country"></select>
     </div>
     <div class="lf-tablewrap">
       <table class="lf-table" id="lf-ad-table" data-source="by_ad" data-row-key="key">
@@ -360,6 +362,7 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     </div>
     </div>
     <p class="lf-note">Topic adds up every ad set about the same topic across all campaigns (for example all Head ad sets: static, video, influencer, US and Canada). The topic is the first part of the ad set name (Topic · Format · Country); older names like “HEAD -US” or “COUGH_SLIDE” are read the same way.</p>
+    <p class="lf-note">Country is where Meta actually showed each ad (Meta’s own country report), not the country in the ad set name. Each ad runs in one country, so its downloads, trials and paid count there too. Some ad sets named Canada run in the US.</p>
   </section>
 
   <section class="lf-card" id="lf-daily-card">
@@ -1003,8 +1006,8 @@ window.lfTopic = (adset) => {
 };
 
 dash.calc('by_ad', {
-  title: 'Meta ads by campaign, topic, ad set or ad, in the chosen dates',
-  description: 'Adds up the daily per-ad rows in the date range at the chosen level, for the chosen campaign; sorted by spend.',
+  title: 'Meta ads by country, campaign, topic, ad set or ad, in the chosen dates',
+  description: 'Adds up the daily per-ad rows in the date range at the chosen level, for the chosen campaign and country; sorted by spend.',
   inputs: ['ads_usd'],
   fn: (ads) => {
     const p = dash.params();
@@ -1013,8 +1016,9 @@ dash.calc('by_ad', {
     const to = p.to || dates[dates.length - 1];
     const level = p.ad_level || 'ad';
     const camp = p.ad_campaign || '';
-    const keep = ads.filter((r) => r.date >= from && r.date <= to && (!camp || r.campaign === camp));
-    const keyOf = (r) => level === 'campaign' ? r.campaign : level === 'topic' ? window.lfTopic(r.adset) : level === 'adset' ? r.campaign + ' | ' + r.adset : r.ad_id;
+    const ctry = p.ad_country || '';
+    const keep = ads.filter((r) => r.date >= from && r.date <= to && (!camp || r.campaign === camp) && (!ctry || r.country === ctry));
+    const keyOf = (r) => level === 'country' ? (r.country === 'US' ? 'United States' : r.country === 'CA' ? 'Canada' : r.country || 'Not known yet') : level === 'campaign' ? r.campaign : level === 'topic' ? window.lfTopic(r.adset) : level === 'adset' ? r.campaign + ' | ' + r.adset : r.ad_id;
     const groups = d3.group(keep, keyOf);
     const out = [];
     for (const [key, rows] of groups) {
@@ -1025,8 +1029,8 @@ dash.calc('by_ad', {
       if (!installs && !trials && !paid && !spend_usd) continue;
       out.push({
         key,
-        name: level === 'campaign' ? f.campaign : level === 'topic' ? key : level === 'adset' ? f.adset : f.ad,
-        parent: level === 'campaign' ? '' : level === 'topic' ? (() => { const a = new Set(rows.map((r) => r.campaign + '|' + r.adset)).size, c = new Set(rows.map((r) => r.campaign)).size; return a + (a === 1 ? ' ad set' : ' ad sets') + ' in ' + c + (c === 1 ? ' campaign' : ' campaigns'); })() : level === 'adset' ? f.campaign : f.adset + ' · ' + f.campaign,
+        name: level === 'country' ? key : level === 'campaign' ? f.campaign : level === 'topic' ? key : level === 'adset' ? f.adset : f.ad,
+        parent: level === 'country' ? (() => { const a = new Set(rows.map((r) => r.ad_id)).size; return a + (a === 1 ? ' ad' : ' ads'); })() : level === 'campaign' ? '' : level === 'topic' ? (() => { const a = new Set(rows.map((r) => r.campaign + '|' + r.adset)).size, c = new Set(rows.map((r) => r.campaign)).size; return a + (a === 1 ? ' ad set' : ' ad sets') + ' in ' + c + (c === 1 ? ' campaign' : ' campaigns'); })() : level === 'adset' ? f.campaign : f.adset + ' · ' + f.campaign,
         ig: level === 'ad' ? (f.ig || '') : '',
         fb: level === 'ad' ? (f.fb || '') : '',
         installs, trials, paid,
@@ -1397,7 +1401,7 @@ dash.calc('daily_chart', {
   });
 
   dash.draw('ad-level', (sel) => {
-    const opts = [['campaign', 'Campaign'], ['topic', 'Topic (all ad sets with the same topic)'], ['adset', 'Ad set'], ['ad', 'Ad']];
+    const opts = [['country', 'Country (where Meta showed the ad)'], ['campaign', 'Campaign'], ['topic', 'Topic (all ad sets with the same topic)'], ['adset', 'Ad set'], ['ad', 'Ad']];
     sel.replaceChildren(...opts.map(([v, t]) => new Option(t, v)));
     sel.value = dash.params().ad_level || 'ad';
     sel.onchange = () => dash.setParams({ad_level: sel.value});
@@ -1409,6 +1413,15 @@ dash.calc('daily_chart', {
     sel.replaceChildren(new Option('All campaigns', ''), ...camps.map((c) => new Option(c, c)));
     sel.value = dash.params().ad_campaign || '';
     sel.onchange = () => dash.setParams({ad_campaign: sel.value || null});
+  });
+
+  dash.draw('ad-country', (sel) => {
+    const d = dash.data('ads');
+    const names = {US: 'United States', CA: 'Canada'};
+    const cs = d.status === 'ok' ? Array.from(new Set(d.data.map((r) => r.country).filter(Boolean))).sort() : [];
+    sel.replaceChildren(new Option('All countries', ''), ...cs.map((c) => new Option(names[c] || c, c)));
+    sel.value = dash.params().ad_country || '';
+    sel.onchange = () => dash.setParams({ad_country: sel.value || null});
   });
 
   dash.draw('ad-rows', (tb) => {
@@ -2062,7 +2075,7 @@ dash.calc('daily_chart', {
   function show(d) {
     const daily = d.daily.map(([date, s, installs, trials, paid, revenue_usd, spend_cad]) => ({date, source: d.sources[s], installs, trials, paid, revenue_usd, spend_cad}));
     const paywall = d.paywall.map(([date, paywall_users, first_opens, paywall_new]) => ({date, paywall_users, first_opens, paywall_new}));
-    const ads = d.ads.rows.map(([date, a, installs, trials, paid, revenue_usd, spend_cad]) => { const [ad_id, ad, adset, campaign, ig, fb] = d.ads.list[a]; return {date, ad_id, ad, adset, campaign, ig, fb, installs, trials, paid, revenue_usd, spend_cad}; });
+    const ads = d.ads.rows.map(([date, a, installs, trials, paid, revenue_usd, spend_cad]) => { const [ad_id, ad, adset, campaign, ig, fb, country = ''] = d.ads.list[a]; return {date, ad_id, ad, adset, campaign, ig, fb, country, installs, trials, paid, revenue_usd, spend_cad}; });
     document.getElementById('lf-lock').hidden = true;
     document.getElementById('lf-main').hidden = false;
     document.getElementById('lf-updated').textContent = 'Data updated ' + new Date(d.updated).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) + '. Refreshes about every 6 hours.';
