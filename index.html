@@ -327,6 +327,51 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     </div>
   </section>
 
+  <section class="lf-card" id="lf-ctry-card">
+    <div class="lf-cardhead">
+      <h2>By country</h2>
+      <button type="button" class="lf-btn" id="lf-ctry-hide">Hide section</button>
+      <button type="button" class="lf-btn" id="lf-ctry-show" hidden>Show section</button>
+    </div>
+    <div id="lf-ctry-body">
+    <p class="lf-note">Downloads, trials and paid customers by the country of the parent’s App Store, from AppsFlyer. Ad spend is Meta plus Google Ads, placed where the ads were actually shown. Cost per trial and per paid divide ad spend by the trials and paid customers that came from those ads, not organic ones. Click a column title to sort.</p>
+    <div class="lf-tablewrap">
+      <table class="lf-table" id="lf-ctry-table" data-source="by_country" data-row-key="key">
+        <thead><tr>
+          <th data-field="name">Country</th>
+          <th data-field="installs">Downloads</th>
+          <th data-field="trials">Trials</th>
+          <th data-field="install_to_trial">Download → trial</th>
+          <th data-field="paid">Paid</th>
+          <th data-field="revenue_usd">Revenue (USD)</th>
+          <th data-field="spend_usd">Ad spend (USD)</th>
+          <th data-field="ad_installs">Downloads from ads</th>
+          <th data-field="cost_per_install_usd">Cost / ad download</th>
+          <th data-field="cost_per_trial_usd">Cost / ad trial</th>
+          <th data-field="cost_per_paid_usd">Cost / ad paid</th>
+        </tr></thead>
+        <tbody data-draw="ctry-rows"></tbody>
+      </table>
+    </div>
+    <h3 class="lf-sub">Each country by source</h3>
+    <div class="lf-tablewrap">
+      <table class="lf-table">
+        <thead><tr><th>Source</th><th>Downloads</th><th>Trials</th><th>Download → trial</th><th>Paid</th><th>Revenue (USD)</th><th>Spend (USD)</th><th>Cost / download</th><th>Cost / trial</th><th>Cost / paid</th></tr></thead>
+        <tbody data-source="by_country_src" data-draw="ctry-src-rows"></tbody>
+      </table>
+    </div>
+    <h3 class="lf-sub">Week by week</h3>
+    <div class="lf-legend" data-draw="ctry-legend"></div>
+    <div class="lf-two">
+      <div><p class="lf-note">Cost per trial from ads (Meta + Google)</p><div class="lf-chart" data-source="ctry_weekly" data-draw="ctry-w-cpt"></div></div>
+      <div><p class="lf-note">Download → trial, all sources</p><div class="lf-chart" data-source="ctry_weekly" data-draw="ctry-w-conv"></div></div>
+    </div>
+    <p class="lf-note lf-gap">Weeks start on Monday. Download → trial shows only weeks with at least 10 downloads in that country. A week with only a trial or two swings a lot; point at a week to see the counts.</p>
+    <h3 class="lf-sub">Top 5 Meta ad sets per country, by cost per trial</h3>
+    <div class="lf-two" data-source="ctry_top" data-draw="ctry-top"></div>
+    </div>
+  </section>
+
   <section class="lf-card" id="lf-ads-card">
     <div class="lf-cardhead">
       <h2>Meta ads: which campaigns and ads work</h2>
@@ -1046,6 +1091,110 @@ dash.calc('by_ad', {
   },
 });
 
+window.lfCountryName = (c) => c === 'US' ? 'United States' : c === 'CA' ? 'Canada' : c === 'Other' ? 'Other countries' : (c || 'Not known yet');
+window.lfCountries = ['US', 'CA', 'Other'];
+window.lfAdSources = ['Meta ads', 'Google Ads'];
+
+dash.calc('countries_usd', {
+  title: 'Daily results by country and source, spend in USD',
+  description: 'AppsFlyer downloads, trials and paid by App Store country, with Meta and Google spend by delivery country, turned from CAD into USD at that month\u2019s fixed rate.',
+  inputs: ['countries', 'fx'],
+  fn: (rows, fx) => {
+    const rates = fx.slice().sort((a, b) => a.month < b.month ? -1 : 1);
+    const rateFor = (date) => { const m = String(date).slice(0, 7); let r = null; for (const x of rates) if (x.month <= m) r = Number(x.cad_per_usd); return r || (rates[0] ? Number(rates[0].cad_per_usd) : null); };
+    return rows.map(({spend_cad, ...r}) => ({...r, spend_usd: spend_cad ? Math.round(Number(spend_cad) / rateFor(r.date) * 100) / 100 : 0}));
+  },
+});
+
+window.lfCtryRange = (rows) => {
+  const p = dash.params();
+  const dates = rows.map((r) => r.date).sort();
+  const from = p.from || dates[0];
+  const to = p.to || dates[dates.length - 1];
+  return rows.filter((r) => r.date >= from && r.date <= to);
+};
+window.lfCtrySum = (rows) => {
+  const s = (k, f) => rows.filter(f || (() => true)).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const ad = (r) => window.lfAdSources.includes(r.source);
+  const installs = s('installs'), trials = s('trials'), paid = s('paid');
+  const spend_usd = Math.round(s('spend_usd') * 100) / 100;
+  const ad_installs = s('installs', ad), ad_trials = s('trials', ad), ad_paid = s('paid', ad);
+  return {
+    installs, trials, paid, revenue_usd: Math.round(s('revenue_usd') * 100) / 100, spend_usd, ad_installs, ad_trials, ad_paid,
+    install_to_trial: installs ? trials / installs : null,
+    cost_per_install_usd: spend_usd && ad_installs ? spend_usd / ad_installs : null,
+    cost_per_trial_usd: spend_usd && ad_trials ? spend_usd / ad_trials : null,
+    cost_per_paid_usd: spend_usd && ad_paid ? spend_usd / ad_paid : null,
+  };
+};
+
+dash.calc('by_country', {
+  title: 'Funnel and ad cost by country, in the chosen dates',
+  description: 'Adds up the daily country rows in the date range. Cost per download, trial and paid use only the downloads, trials and paid customers from Meta and Google Ads.',
+  inputs: ['countries_usd'],
+  fn: (rows) => {
+    const keep = window.lfCtryRange(rows);
+    return window.lfCountries.map((c) => ({key: c, country: c, name: window.lfCountryName(c), ...window.lfCtrySum(keep.filter((r) => r.country === c))}))
+      .filter((r) => r.installs || r.trials || r.paid || r.spend_usd);
+  },
+});
+
+dash.calc('by_country_src', {
+  title: 'Each country by source, in the chosen dates',
+  description: 'The country rows split by source (Meta, Google Ads, Apple Search Ads, Ambassadors, Organic).',
+  inputs: ['countries_usd'],
+  fn: (rows) => {
+    const keep = window.lfCtryRange(rows);
+    const out = [];
+    window.lfCountries.forEach((c) => {
+      window.lfSources.forEach((source) => {
+        const rs = keep.filter((r) => r.country === c && r.source === source);
+        const t = window.lfCtrySum(rs);
+        if (!t.installs && !t.trials && !t.paid && !t.spend_usd) return;
+        out.push({country: c, source, ...t,
+          cost_per_install_usd: t.spend_usd && t.installs ? t.spend_usd / t.installs : null,
+          cost_per_trial_usd: t.spend_usd && t.trials ? t.spend_usd / t.trials : null,
+          cost_per_paid_usd: t.spend_usd && t.paid ? t.spend_usd / t.paid : null});
+      });
+    });
+    return out;
+  },
+});
+
+dash.calc('ctry_weekly', {
+  title: 'Week by week per country',
+  description: 'Per Monday-starting week and country (US and Canada): ad cost per ad trial and download-to-trial rate across all sources.',
+  inputs: ['countries_usd'],
+  fn: (rows) => {
+    const keep = window.lfCtryRange(rows);
+    const wk = (d) => { const t = new Date(d + 'T00:00:00Z'); const dow = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - dow); return t.toISOString().slice(0, 10); };
+    const g = d3.group(keep.filter((r) => r.country === 'US' || r.country === 'CA'), (r) => wk(r.date), (r) => r.country);
+    const out = [];
+    for (const [week, m] of g) for (const [country, rs] of m) out.push({week, country, ...window.lfCtrySum(rs)});
+    return out.sort((a, b) => a.week < b.week ? -1 : a.week > b.week ? 1 : 0);
+  },
+});
+
+dash.calc('ctry_top', {
+  title: 'Top Meta ad sets per country',
+  description: 'For the US and Canada, the five Meta ad sets with the lowest cost per trial in the chosen dates (ad sets with at least one trial).',
+  inputs: ['ads_usd'],
+  fn: (ads) => {
+    const keep = window.lfCtryRange(ads);
+    return ['US', 'CA'].map((c) => {
+      const rs = keep.filter((r) => r.country === c);
+      const sets = Array.from(d3.group(rs, (r) => r.campaign + ' | ' + r.adset), ([key, x]) => {
+        const s = (k) => x.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+        const spend_usd = Math.round(s('spend_usd') * 100) / 100, trials = s('trials');
+        return {key, adset: x[0].adset, campaign: x[0].campaign, spend_usd, installs: s('installs'), trials, paid: s('paid'), cost_per_trial_usd: trials ? spend_usd / trials : null};
+      });
+      const withT = sets.filter((x) => x.trials).sort((a, b) => a.cost_per_trial_usd - b.cost_per_trial_usd);
+      const none = sets.filter((x) => !x.trials);
+      return {country: c, top: withT.slice(0, 5), sets: sets.length, no_trial_sets: none.length, no_trial_spend: Math.round(none.reduce((a, x) => a + x.spend_usd, 0) * 100) / 100};
+    });
+  },
+});
+
 dash.calc('targets', {
   title: 'Funnel metrics against targets',
   description: 'Each rate in the chosen dates next to the target from the Jake Castillo notes in Notion. Status is on target at or above the target, close within 80% of it, below otherwise.',
@@ -1450,6 +1599,127 @@ dash.calc('daily_chart', {
       [F.n(r.installs), F.n(r.trials), F.pct(r.install_to_trial), F.n(r.paid), F.usd(r.revenue_usd), F.usd(r.spend_usd), F.usd(r.cost_per_install_usd), F.usd(r.cost_per_trial_usd), F.usd(r.cost_per_paid_usd)]
         .forEach((t) => cell(tr, t));
       tb.appendChild(tr);
+    });
+  });
+
+  // ---- By country ----
+  dash.draw('ctry-rows', (tb) => {
+    const d = dash.data('by_country');
+    tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    const cell = (tr, text) => { const td = document.createElement('td'); td.textContent = text; tr.appendChild(td); return td; };
+    if (!d.data.length) { const tr = document.createElement('tr'); const td = cell(tr, 'No data in these dates.'); td.colSpan = 11; td.className = 'lf-empty'; tb.appendChild(tr); return; }
+    window.lfSorted('lf-ctry-table', d.data).forEach((r) => {
+      const tr = document.createElement('tr'); tr.dataset.key = r.key;
+      [r.name, F.n(r.installs), F.n(r.trials), F.pct(r.install_to_trial), F.n(r.paid), F.usd(r.revenue_usd), r.spend_usd ? F.usd(r.spend_usd) : '—', F.n(r.ad_installs), F.usd(r.cost_per_install_usd), F.usd(r.cost_per_trial_usd), F.usd(r.cost_per_paid_usd)]
+        .forEach((t) => cell(tr, t));
+      tb.appendChild(tr);
+    });
+  });
+
+  dash.draw('ctry-src-rows', (tb) => {
+    const d = dash.data('by_country_src');
+    tb.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    const cell = (tr, text) => { const td = document.createElement('td'); td.textContent = text; tr.appendChild(td); return td; };
+    window.lfCountries.forEach((c) => {
+      const rs = d.data.filter((r) => r.country === c);
+      if (!rs.length) return;
+      const h = document.createElement('tr'); h.className = 'lf-total';
+      const td = cell(h, window.lfCountryName(c)); td.colSpan = 10; tb.appendChild(h);
+      rs.forEach((r) => {
+        const tr = document.createElement('tr');
+        const t0 = cell(tr, '');
+        const sw = document.createElement('span'); sw.className = 'lf-swatch'; sw.style.background = window.lfColor(r.source);
+        t0.append(sw, document.createTextNode(window.lfLabel(r.source)));
+        const paidSrc = window.lfAdSources.includes(r.source);
+        [F.n(r.installs), F.n(r.trials), F.pct(r.install_to_trial), F.n(r.paid), F.usd(r.revenue_usd), paidSrc ? F.usd(r.spend_usd) : '—', paidSrc ? F.usd(r.cost_per_install_usd) : '—', paidSrc ? F.usd(r.cost_per_trial_usd) : '—', paidSrc ? F.usd(r.cost_per_paid_usd) : '—']
+          .forEach((t) => cell(tr, t));
+        tb.appendChild(tr);
+      });
+    });
+  });
+
+  const ctryColor = (c) => dash.colors[c === 'US' ? 0 : 1];
+  dash.draw('ctry-legend', (el) => {
+    el.replaceChildren(...['US', 'CA'].map((c) => { const s = document.createElement('span'); const sw = document.createElement('span'); sw.className = 'lf-swatch'; sw.style.background = ctryColor(c); s.append(sw, document.createTextNode(window.lfCountryName(c))); return s; }));
+  });
+
+  const ctryLines = (el, field, fmt, tipLines, enough = () => true) => {
+    const d = dash.data('ctry_weekly');
+    el.replaceChildren();
+    if (d.status !== 'ok' || !d.data) { el.textContent = d.status === 'error' ? 'Failed to load' : '—'; return; }
+    const weeks = Array.from(new Set(d.data.map((r) => r.week))).sort();
+    if (!weeks.length) { const p = document.createElement('p'); p.className = 'lf-empty'; p.textContent = 'No weeks in this range.'; el.appendChild(p); return; }
+    const W = el.clientWidth || 320, H = 200, m = {t: 8, r: 8, b: 24, l: 48};
+    const x = d3.scalePoint().domain(weeks).range([m.l, W - m.r]).padding(0.3);
+    const ok = (r) => r[field] != null && isFinite(r[field]) && enough(r);
+    const vals = d.data.filter(ok).map((r) => r[field]);
+    const y = d3.scaleLinear().domain([0, d3.max(vals) || 1]).nice().range([H - m.b, m.t]);
+    const svg = d3.select(el).append('svg').attr('width', '100%').attr('height', H).attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Weekly lines for the United States and Canada');
+    svg.append('g').attr('class', 'lf-grid').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(fmt).tickSizeOuter(0)).call((g) => g.select('.domain').remove());
+    const every = Math.max(1, Math.ceil(weeks.length / Math.max(2, Math.floor((W - m.l) / 60))));
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(weeks.filter((_, i) => i % every === 0)).tickFormat((s) => F.day(new Date(s + 'T00:00:00Z'))).tickSizeOuter(0));
+    ['US', 'CA'].forEach((c) => {
+      const pts = d.data.filter((r) => r.country === c && ok(r));
+      svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', ctryColor(c)).attr('stroke-width', 2)
+        .attr('d', d3.line().x((r) => x(r.week)).y((r) => y(r[field])));
+      svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (r) => x(r.week)).attr('cy', (r) => y(r[field])).attr('r', 3).attr('fill', ctryColor(c));
+    });
+    const tip = document.createElement('div'); tip.className = 'lf-tip'; tip.hidden = true; el.appendChild(tip);
+    svg.append('g').selectAll('rect').data(weeks).join('rect')
+      .attr('x', (w) => x(w) - x.step() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.b - m.t).attr('fill', 'transparent')
+      .on('pointerenter pointermove', (event, w) => {
+        const line = (k, v) => { const r = document.createElement('div'); const a = document.createElement('span'); a.textContent = k; const b = document.createElement('b'); b.textContent = v; r.append(a, b); return r; };
+        const rs = d.data.filter((r) => r.week === w);
+        tip.replaceChildren(line('Week of ' + F.day(new Date(w + 'T00:00:00Z')), ''), ...rs.flatMap((r) => tipLines(r).map(([k, v]) => line(window.lfCountryName(r.country) + ' ' + k, v))));
+        tip.hidden = false;
+        const [px, py] = d3.pointer(event, el);
+        tip.style.left = Math.min(Math.max(0, px + 12), el.clientWidth - tip.offsetWidth) + 'px';
+        tip.style.top = Math.max(0, py - 20) + 'px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+  };
+  dash.draw('ctry-w-cpt', (el) => ctryLines(el, 'cost_per_trial_usd', (v) => '$' + d3.format(',.0f')(v), (r) => [['cost / ad trial', F.usd(r.cost_per_trial_usd)], ['ad trials', F.n(r.ad_trials)], ['ad spend', F.usd(r.spend_usd)]]));
+  dash.draw('ctry-w-conv', (el) => ctryLines(el, 'install_to_trial', (v) => d3.format('.0%')(v), (r) => [['download → trial', F.pct(r.install_to_trial)], ['trials', F.n(r.trials)], ['downloads', F.n(r.installs)]], (r) => r.installs >= 10));
+
+  dash.draw('ctry-top', (el) => {
+    const d = dash.data('ctry_top');
+    el.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    d.data.forEach((g) => {
+      const box = document.createElement('div');
+      const h = document.createElement('p'); h.className = 'lf-note'; h.style.fontWeight = '600'; h.textContent = window.lfCountryName(g.country);
+      box.appendChild(h);
+      if (!g.top.length) { const p = document.createElement('p'); p.className = 'lf-empty'; p.textContent = 'No Meta ad set got a trial in these dates.'; box.appendChild(p); }
+      else {
+        const wrap = document.createElement('div'); wrap.className = 'lf-tablewrap';
+        const t = document.createElement('table'); t.className = 'lf-table';
+        const hd = document.createElement('tr'); ['Ad set', 'Spend', 'Trials', 'Cost / trial'].forEach((x) => { const th = document.createElement('th'); th.textContent = x; hd.appendChild(th); });
+        const th0 = document.createElement('thead'); th0.appendChild(hd); t.appendChild(th0);
+        const tb = document.createElement('tbody');
+        g.top.forEach((r) => {
+          const tr = document.createElement('tr');
+          const a = document.createElement('td'); a.style.whiteSpace = 'normal'; a.style.minWidth = '160px';
+          const n = document.createElement('div'); n.textContent = r.adset; const c = document.createElement('div'); c.className = 'lf-dash'; c.textContent = r.campaign; a.append(n, c); tr.appendChild(a);
+          [F.usd(r.spend_usd), F.n(r.trials), F.usd(r.cost_per_trial_usd)].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+          tb.appendChild(tr);
+        });
+        t.appendChild(tb); wrap.appendChild(t); box.appendChild(wrap);
+      }
+      const note = document.createElement('p'); note.className = 'lf-note lf-gap';
+      note.textContent = g.no_trial_sets ? g.no_trial_sets + (g.no_trial_sets === 1 ? ' ad set' : ' ad sets') + ' got no trial (' + F.usd(g.no_trial_spend) + ' spent). ' : '';
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'lf-btn'; btn.textContent = 'See all ' + window.lfCountryName(g.country) + ' ad sets';
+      btn.addEventListener('click', () => {
+        dash.setParams({ad_country: g.country, ad_level: 'adset', ad_campaign: null});
+        const card = document.getElementById('lf-ads-card');
+        const body = document.getElementById('lf-ads-body');
+        if (body && body.hidden) { const s = document.getElementById('lf-ads-show'); if (s) s.click(); }
+        if (card) card.scrollIntoView({behavior: 'smooth', block: 'start'});
+      });
+      box.append(note, btn);
+      el.appendChild(box);
     });
   });
 
@@ -1996,7 +2266,7 @@ dash.calc('daily_chart', {
 
 <script>
 (() => {
-  const tables = [['lf-source-table', 'source-rows'], ['lf-ad-table', 'ad-rows']];
+  const tables = [['lf-source-table', 'source-rows'], ['lf-ad-table', 'ad-rows'], ['lf-ctry-table', 'ctry-rows']];
   tables.forEach(([id, drawName]) => {
     document.querySelectorAll('#' + id + ' th[data-field]').forEach((th) => {
       th.setAttribute('data-sortable', '');
@@ -2031,6 +2301,19 @@ dash.calc('daily_chart', {
   if (start) setHidden(true);
   document.querySelectorAll('#lf-ads-hide').forEach((b) => b.addEventListener('click', () => setHidden(true)));
   document.querySelectorAll('#lf-ads-show').forEach((b) => b.addEventListener('click', () => setHidden(false)));
+
+  const CKEY = 'lam-funnel-ctry-hidden';
+  const setCtry = (h) => {
+    document.querySelectorAll('#lf-ctry-body').forEach((b) => { b.hidden = h; });
+    document.querySelectorAll('#lf-ctry-hide').forEach((b) => { b.hidden = h; });
+    document.querySelectorAll('#lf-ctry-show').forEach((b) => { b.hidden = !h; });
+    try { localStorage.setItem(CKEY, h ? '1' : '0'); } catch (e) {}
+  };
+  let cstart = false;
+  try { cstart = localStorage.getItem(CKEY) === '1'; } catch (e) {}
+  if (cstart) setCtry(true);
+  document.querySelectorAll('#lf-ctry-hide').forEach((b) => b.addEventListener('click', () => setCtry(true)));
+  document.querySelectorAll('#lf-ctry-show').forEach((b) => b.addEventListener('click', () => setCtry(false)));
 })();
 (() => {
   const KEY = 'lam-funnel-tab';
@@ -2087,7 +2370,8 @@ dash.calc('daily_chart', {
     const AI = d.ai || {types: [], origins: [], outcomes: [], rows: []};
     const aichecks = AI.rows.map(([date, ts, t, o, oc, secs, retakes, url, offset, w], i) => ({id: 'c' + i, date, ts, type: AI.types[t], origin: AI.origins[o], outcome: AI.outcomes[oc], secs, retakes, offset: offset || 0, url: url || '', why: w == null || w < 0 ? null : (AI.whys || [])[w] || null}));
     const trials = d.trials || [];
-    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials});
+    const countries = (d.countries || []).map(([date, country, s, installs, trials, paid, revenue_usd, spend_cad]) => ({date, country, source: d.sources[s], installs, trials, paid, revenue_usd, spend_cad}));
+    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials, countries});
   }
   async function tryPw(pw, remember) {
     try {
