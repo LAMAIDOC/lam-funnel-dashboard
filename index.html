@@ -1275,7 +1275,7 @@ dash.calc('compare', {
       return {
         installs: s(d, 'installs'), trials: Math.max(0, s(d, 'trials')), paid: Math.max(0, s(d, 'paid')),
         revenue: Math.max(0, s(d, 'revenue_usd') - s(subs.filter((r) => r.first_paid >= f && r.first_paid <= t), 'refunded_usd')), opens: pw.reduce((a, r) => a + (Number(r.eligible != null ? r.eligible : r.first_opens) || 0), 0), pw: pw.reduce((a, r) => a + (Number(r.paywall_eligible != null ? r.paywall_eligible : r.paywall_new) || 0), 0),
-        spend: s(meta, 'spend_usd'), metaTrials: Math.max(0, s(meta, 'trials')),
+        spend: s(meta, 'spend_usd'), metaTrials: Math.max(0, s(meta, 'trials')), metaPaid: Math.max(0, s(meta, 'paid')),
       };
     };
     const A = tot('a'), B = tot('b');
@@ -1295,6 +1295,7 @@ dash.calc('compare', {
       {metric: 'Download → paid', kind: 'pct', a: rate(A.paid, A.installs), b: rate(B.paid, B.installs), z: z(A.paid, A.installs, B.paid, B.installs)},
       {metric: 'Revenue per download, after refunds (USD)', kind: 'usd', a: rate(A.revenue, A.installs), b: rate(B.revenue, B.installs)},
       {metric: 'Meta cost per trial (USD)', kind: 'usd', lowerBetter: true, a: rate(A.spend, A.metaTrials), b: rate(B.spend, B.metaTrials)},
+      {metric: 'Meta cost per paid (USD)', kind: 'usd', lowerBetter: true, a: rate(A.spend, A.metaPaid), b: rate(B.spend, B.metaPaid)},
     ];
     return rows.map((r) => {
       const change = r.a != null && r.b != null ? (r.kind === 'pct' ? r.b - r.a : (r.a ? (r.b - r.a) / r.a : null)) : null;
