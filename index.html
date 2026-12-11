@@ -748,7 +748,7 @@ dash.calc('kpis', {
 
 dash.calc('funnel', {
   title: 'Funnel steps in the chosen dates',
-  description: 'Downloads, new users who reached the paywall within a day of first opening the app, trials and paying customers, with the share kept from each step. The paywall share is out of Mixpanel first opens.',
+  description: 'Downloads, new parents who reached the paywall within a day of first opening the app, trials and paying customers, with the share kept from each step. The paywall share is out of new parents: Mixpanel first opens on production builds 4.0.0 and later, minus parents who log in within a day (existing customers). Test devices and old 3.x builds are left out.',
   inputs: ['kpis', 'paywall'],
   fn: (kpis, paywall) => {
     const p = dash.params();
@@ -757,12 +757,15 @@ dash.calc('funnel', {
     const to = p.to || dates[dates.length - 1];
     const k = kpis[0] || {};
     const pr = paywall.filter((r) => r.date >= from && r.date <= to);
-    const pw = pr.reduce((a, r) => a + (Number(r.paywall_new) || 0), 0);
-    const opens = pr.reduce((a, r) => a + (Number(r.first_opens) || 0), 0);
+    const sum = (f) => pr.reduce((a, r) => a + (Number(r[f]) || 0), 0);
+    const pw = pr.reduce((a, r) => a + (Number(r.paywall_eligible != null ? r.paywall_eligible : r.paywall_new) || 0), 0);
+    const opens = pr.reduce((a, r) => a + (Number(r.eligible != null ? r.eligible : r.first_opens) || 0), 0);
+    const ex = {first_opens_all: sum('first_opens'), new_parents: opens, ex_login: sum('ex_login'), ex_dev: sum('ex_dev'), ex_old: sum('ex_old')};
     const steps = [['Downloads', k.installs], ['Reached paywall', pw], ['Started trial', k.trials], ['Paid', k.paid]];
     return steps.map(([step, value], i) => ({
       step, value: value || 0,
       from_previous: i === 1 ? (opens ? pw / opens : null) : i && steps[i - 1][1] ? (value || 0) / steps[i - 1][1] : null,
+      ...(i === 1 ? ex : {}),
     }));
   },
 });
@@ -1203,7 +1206,7 @@ dash.calc('targets', {
     const k = kpis[0] || {};
     const v = (s) => (funnel.find((r) => r.step === s) || {});
     const rows = [
-      {metric: 'Download → paywall', actual: v('Reached paywall').from_previous, target: 0.75, target_label: '75%', note: 'No published industry benchmark. Target is from the Jake Castillo notes.'},
+      {metric: 'Download → paywall', actual: v('Reached paywall').from_previous, target: 0.75, target_label: '75%', note: (() => { const r = v('Reached paywall'); const n = (x) => Math.round(x || 0).toLocaleString('en-US'); return 'Out of new parents only: ' + n(r.first_opens_all) + ' first opens, ' + n(r.new_parents) + ' new parents (left out: ' + n(r.ex_login) + ' logging in, ' + n(r.ex_dev) + ' test devices, ' + n(r.ex_old) + ' on old builds). No published industry benchmark. Target is from the Jake Castillo notes.'; })()},
       {metric: 'Paywall → trial', actual: v('Reached paywall').value ? k.trials / v('Reached paywall').value : null, target: 0.14, target_label: '14%', note: 'No published industry benchmark for new users. Target is from the Jake Castillo notes.'},
       {metric: 'Download → trial', actual: k.installs ? k.trials / k.installs : null, target: 0.10, target_label: '10%', note: 'Health & Fitness median 6.9%. North America median 7.1%.'},
       {metric: 'Trial → paid', actual: k.trials ? k.paid / k.trials : null, target: 0.399, target_label: '39.9%', note: 'Health & Fitness median 37.7%, top 25% 51.4%. North America median 34.2%.'},
@@ -1271,7 +1274,7 @@ dash.calc('compare', {
       const meta = d.filter((r) => r.source === 'Meta ads');
       return {
         installs: s(d, 'installs'), trials: Math.max(0, s(d, 'trials')), paid: Math.max(0, s(d, 'paid')),
-        revenue: Math.max(0, s(d, 'revenue_usd') - s(subs.filter((r) => r.first_paid >= f && r.first_paid <= t), 'refunded_usd')), opens: s(pw, 'first_opens'), pw: s(pw, 'paywall_new'),
+        revenue: Math.max(0, s(d, 'revenue_usd') - s(subs.filter((r) => r.first_paid >= f && r.first_paid <= t), 'refunded_usd')), opens: pw.reduce((a, r) => a + (Number(r.eligible != null ? r.eligible : r.first_opens) || 0), 0), pw: pw.reduce((a, r) => a + (Number(r.paywall_eligible != null ? r.paywall_eligible : r.paywall_new) || 0), 0),
         spend: s(meta, 'spend_usd'), metaTrials: Math.max(0, s(meta, 'trials')),
       };
     };
@@ -2357,7 +2360,7 @@ dash.calc('daily_chart', {
   }
   function show(d) {
     const daily = d.daily.map(([date, s, installs, trials, paid, revenue_usd, spend_cad]) => ({date, source: d.sources[s], installs, trials, paid, revenue_usd, spend_cad}));
-    const paywall = d.paywall.map(([date, paywall_users, first_opens, paywall_new]) => ({date, paywall_users, first_opens, paywall_new}));
+    const paywall = d.paywall.map(([date, paywall_users, first_opens, paywall_new, eligible, paywall_eligible, ex_dev, ex_old, ex_login]) => ({date, paywall_users, first_opens, paywall_new, eligible, paywall_eligible, ex_dev, ex_old, ex_login}));
     const ads = d.ads.rows.map(([date, a, installs, trials, paid, revenue_usd, spend_cad]) => { const [ad_id, ad, adset, campaign, ig, fb, country = ''] = d.ads.list[a]; return {date, ad_id, ad, adset, campaign, ig, fb, country, installs, trials, paid, revenue_usd, spend_cad}; });
     document.getElementById('lf-lock').hidden = true;
     document.getElementById('lf-main').hidden = false;
