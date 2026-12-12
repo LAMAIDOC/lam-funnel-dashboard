@@ -372,6 +372,20 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     </div>
   </section>
 
+  <section class="lf-card" id="lf-who-card">
+    <div class="lf-cardhead">
+      <h2>Who converts</h2>
+      <button type="button" class="lf-btn" id="lf-who-hide">Hide section</button>
+      <button type="button" class="lf-btn" id="lf-who-show" hidden>Show section</button>
+    </div>
+    <div id="lf-who-body">
+    <div class="lf-presets" data-draw="who-tabs"></div>
+    <p class="lf-note" data-source="who" data-draw="who-note"></p>
+    <div class="lf-tablewrap" data-source="who" data-draw="who-table"></div>
+    <p class="lf-note lf-gap">Totals per group only, never individual parents. A rate marked “few” has fewer than 30 people behind it, so it can swing a lot: treat it as a hint, not a result.</p>
+    </div>
+  </section>
+
   <section class="lf-card" id="lf-ads-card">
     <div class="lf-cardhead">
       <h2>Meta ads: which campaigns and ads work</h2>
@@ -1198,6 +1212,57 @@ dash.calc('ctry_top', {
   },
 });
 
+window.lfWhoViews = [['child', 'Child’s age'], ['meta', 'Parent’s age and gender (Meta)'], ['region', 'State or province']];
+window.lfWhoUsd = (rows, fx, field) => {
+  const rates = fx.slice().sort((a, b) => a.month < b.month ? -1 : 1);
+  const rateFor = (date) => { const m = String(date).slice(0, 7); let r = null; for (const x of rates) if (x.month <= m) r = Number(x.cad_per_usd); return r || (rates[0] ? Number(rates[0].cad_per_usd) : null); };
+  return rows.map((r) => ({...r, spend_usd: r[field] ? Number(r[field]) / rateFor(r.date) : 0}));
+};
+
+dash.calc('who', {
+  title: 'Who converts, in the chosen dates',
+  description: 'Totals per group for the chosen view: child’s age (Mixpanel), parent’s age and gender (Meta’s own breakdown, Meta ads only), or state and province (Mixpanel, all sources, with Meta spend by region).',
+  inputs: ['demo_child', 'demo_meta', 'demo_region', 'fx'],
+  fn: (child, meta, region, fx) => {
+    const view = dash.params().who || 'child';
+    const inRange = (rows) => window.lfCtryRange(rows);
+    const sum = (rows, k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    if (view === 'child') {
+      const keep = inRange(child);
+      const order = ['Under 12 months', '1 to 3 years', '3 years and older', 'Not known'];
+      return order.map((g) => {
+        const rs = keep.filter((r) => r.group === g);
+        const accounts = sum(rs, 'accounts'), trials = sum(rs, 'trials'), paid = sum(rs, 'paid');
+        return {view, key: g, name: g, accounts, trials, paid, base: accounts, to_trial: accounts && g !== 'Not known' ? trials / accounts : null, trial_to_paid: trials ? paid / trials : null};
+      }).filter((r) => r.accounts || r.trials || r.paid);
+    }
+    if (view === 'meta') {
+      const keep = window.lfWhoUsd(inRange(meta), fx, 'spend_cad');
+      const sex = {female: 'Women', male: 'Men', unknown: 'Not known'};
+      const groups = d3.group(keep, (r) => r.gender + '|' + r.age);
+      const out = Array.from(groups, ([key, rs]) => {
+        const spend_usd = sum(rs, 'spend_usd'), installs = sum(rs, 'installs'), trials = sum(rs, 'trials');
+        return {view, key, name: (sex[rs[0].gender] || rs[0].gender) + ' ' + rs[0].age, gender: rs[0].gender, age: rs[0].age, spend_usd, installs, trials, base: installs,
+          to_trial: installs ? trials / installs : null, cost_per_install_usd: installs ? spend_usd / installs : null, cost_per_trial_usd: trials ? spend_usd / trials : null};
+      }).filter((r) => r.spend_usd >= 0.5 || r.installs || r.trials).sort((a, b) => b.spend_usd - a.spend_usd);
+      const big = out.filter((r) => r.spend_usd >= 20 || r.trials), small = out.filter((r) => !(r.spend_usd >= 20 || r.trials));
+      if (small.length) {
+        const spend_usd = sum(small, 'spend_usd'), installs = sum(small, 'installs'), trials = sum(small, 'trials');
+        big.push({view, key: 'rest', name: 'All other groups (' + small.length + ')', spend_usd, installs, trials, base: installs, to_trial: installs ? trials / installs : null, cost_per_install_usd: installs ? spend_usd / installs : null, cost_per_trial_usd: null});
+      }
+      return big;
+    }
+    const keep = window.lfWhoUsd(inRange(region), fx, 'meta_spend_cad');
+    const groups = d3.group(keep, (r) => r.region);
+    const out = Array.from(groups, ([key, rs]) => {
+      const downloads = sum(rs, 'downloads'), trials = sum(rs, 'trials'), paid = sum(rs, 'paid'), spend_usd = sum(rs, 'spend_usd');
+      return {view, key, name: key, country: rs[0].country, downloads, trials, paid, spend_usd, base: downloads, to_trial: downloads ? trials / downloads : null};
+    }).filter((r) => r.downloads || r.trials || r.paid);
+    const last = (r) => r.key === 'Other countries' || r.key === 'Not known' ? 1 : 0;
+    return out.sort((a, b) => last(a) - last(b) || b.downloads - a.downloads || b.trials - a.trials);
+  },
+});
+
 dash.calc('targets', {
   title: 'Funnel metrics against targets',
   description: 'Each rate in the chosen dates next to the target from the Jake Castillo notes in Notion. Status is on target at or above the target, close within 80% of it, below otherwise.',
@@ -1725,6 +1790,68 @@ dash.calc('daily_chart', {
       box.append(note, btn);
       el.appendChild(box);
     });
+  });
+
+  // ---- Who converts ----
+  dash.draw('who-tabs', (el) => {
+    const cur = dash.params().who || 'child';
+    el.replaceChildren(...window.lfWhoViews.map(([v, t]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'lf-btn'; b.textContent = t;
+      b.setAttribute('aria-pressed', v === cur ? 'true' : 'false');
+      b.addEventListener('click', () => dash.setParams({who: v === 'child' ? null : v}));
+      return b;
+    }));
+  });
+
+  dash.draw('who-note', (el) => {
+    const v = dash.params().who || 'child';
+    el.textContent = v === 'child'
+      ? 'By the age of the youngest child, from the birthday the parent entered in onboarding (Mixpanel). The app keeps the birthday only for parents who create an account, so this view starts at “Created an account”, not at download. “Not known” is mostly October trials that were never linked to an account, so it has no account rate.'
+      : v === 'meta'
+      ? 'Meta’s own estimate of who its ads reached, for Meta ads only. Downloads and trials are Meta’s count within its attribution window, so they differ a little from the top of the page. Paid customers are not available here: Meta does not receive the purchase event.'
+      : 'Downloads are first opens of the app (all sources, builds 4.0.0 and later) by where the app was first opened. Trials and paid use the parent’s state or province. Meta spend is where Meta showed the ads; it covers Meta only, so there is no cost per trial here. “Other countries” is mostly App Store review and test devices.';
+  });
+
+  dash.draw('who-table', (el) => {
+    const d = dash.data('who');
+    el.replaceChildren();
+    if (d.status !== 'ok' || !d.data) return;
+    const v = dash.params().who || 'child';
+    const few = (rate, base) => rate == null ? '—' : F.pct(rate) + (base < 30 ? ' (few)' : '');
+    const cols = v === 'child'
+      ? [['Youngest child', (r) => r.name], ['Created an account', (r) => F.n(r.accounts)], ['Trials', (r) => F.n(r.trials)], ['Account → trial', (r) => few(r.to_trial, r.accounts)], ['Paid', (r) => F.n(r.paid)], ['Trial → paid', (r) => few(r.trial_to_paid, r.trials)]]
+      : v === 'meta'
+      ? [['Parent (Meta)', (r) => r.name], ['Meta spend (USD)', (r) => F.usd(r.spend_usd)], ['Downloads', (r) => F.n(r.installs)], ['Trials', (r) => F.n(r.trials)], ['Download → trial', (r) => few(r.to_trial, r.installs)], ['Cost / download', (r) => F.usd(r.cost_per_install_usd)], ['Cost / trial', (r) => F.usd(r.cost_per_trial_usd)]]
+      : [['State or province', (r) => r.name + (r.country === 'CA' ? ' (Canada)' : '')], ['Downloads', (r) => F.n(r.downloads)], ['Trials', (r) => F.n(r.trials)], ['Download → trial', (r) => few(r.to_trial, r.downloads)], ['Paid', (r) => F.n(r.paid)], ['Meta spend (USD)', (r) => r.spend_usd ? F.usd(r.spend_usd) : '—']];
+    const t = document.createElement('table'); t.className = 'lf-table';
+    const hr = document.createElement('tr');
+    cols.forEach(([h]) => { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+    const th0 = document.createElement('thead'); th0.appendChild(hr); t.appendChild(th0);
+    const tb = document.createElement('tbody');
+    if (!d.data.length) {
+      const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = cols.length; td.className = 'lf-empty'; td.textContent = 'No data in these dates.'; tr.appendChild(td); tb.appendChild(tr);
+    }
+    const LIMIT = 15;
+    let rows = d.data;
+    let rest = [];
+    if (v === 'region') {
+      const main = rows.filter((r) => r.key !== 'Other countries' && r.key !== 'Not known');
+      const tail = rows.filter((r) => r.key === 'Other countries' || r.key === 'Not known');
+      rest = main.slice(LIMIT);
+      rows = main.slice(0, LIMIT);
+      if (rest.length) {
+        const s = (k) => rest.reduce((a, r) => a + (r[k] || 0), 0);
+        const dl = s('downloads');
+        rows.push({key: 'rest', name: 'All other states and provinces (' + rest.length + ')', downloads: dl, trials: s('trials'), paid: s('paid'), spend_usd: s('spend_usd'), to_trial: dl ? s('trials') / dl : null});
+      }
+      rows = rows.concat(tail);
+    }
+    rows.forEach((r) => {
+      const tr = document.createElement('tr');
+      cols.forEach(([, f]) => { const td = document.createElement('td'); td.textContent = f(r); tr.appendChild(td); });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb); el.appendChild(t);
   });
 
   // ---- AI checks tab ----
@@ -2318,6 +2445,19 @@ dash.calc('daily_chart', {
   if (cstart) setCtry(true);
   document.querySelectorAll('#lf-ctry-hide').forEach((b) => b.addEventListener('click', () => setCtry(true)));
   document.querySelectorAll('#lf-ctry-show').forEach((b) => b.addEventListener('click', () => setCtry(false)));
+
+  const WKEY = 'lam-funnel-who-hidden';
+  const setWho = (h) => {
+    document.querySelectorAll('#lf-who-body').forEach((b) => { b.hidden = h; });
+    document.querySelectorAll('#lf-who-hide').forEach((b) => { b.hidden = h; });
+    document.querySelectorAll('#lf-who-show').forEach((b) => { b.hidden = !h; });
+    try { localStorage.setItem(WKEY, h ? '1' : '0'); } catch (e) {}
+  };
+  let wstart = false;
+  try { wstart = localStorage.getItem(WKEY) === '1'; } catch (e) {}
+  if (wstart) setWho(true);
+  document.querySelectorAll('#lf-who-hide').forEach((b) => b.addEventListener('click', () => setWho(true)));
+  document.querySelectorAll('#lf-who-show').forEach((b) => b.addEventListener('click', () => setWho(false)));
 })();
 (() => {
   const KEY = 'lam-funnel-tab';
@@ -2375,7 +2515,10 @@ dash.calc('daily_chart', {
     const aichecks = AI.rows.map(([date, ts, t, o, oc, secs, retakes, url, offset, w], i) => ({id: 'c' + i, date, ts, type: AI.types[t], origin: AI.origins[o], outcome: AI.outcomes[oc], secs, retakes, offset: offset || 0, url: url || '', why: w == null || w < 0 ? null : (AI.whys || [])[w] || null}));
     const trials = d.trials || [];
     const countries = (d.countries || []).map(([date, country, s, installs, trials, paid, revenue_usd, spend_cad]) => ({date, country, source: d.sources[s], installs, trials, paid, revenue_usd, spend_cad}));
-    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials, countries});
+    const demo_child = (d.demo_child || []).map(([date, group, accounts, trials, paid]) => ({date, group, accounts, trials, paid}));
+    const demo_meta = (d.demo_meta || []).map(([date, age, gender, spend_cad, installs, trials]) => ({date, age, gender, spend_cad, installs, trials}));
+    const demo_region = (d.demo_region || []).map(([date, region, country, downloads, trials, paid, meta_spend_cad]) => ({date, region, country, downloads, trials, paid, meta_spend_cad}));
+    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials, countries, demo_child, demo_meta, demo_region});
   }
   async function tryPw(pw, remember) {
     try {
