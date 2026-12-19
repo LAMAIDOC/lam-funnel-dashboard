@@ -1,0 +1,124 @@
+--- cur.html	2026-12-19 08:35:09.778099877 -0500
++++ b.html	2026-12-19 08:35:09.857059977 -0500
+@@ -158,6 +158,7 @@
+     <button type="button" class="lf-tab" role="tab" data-tab="paid" aria-selected="true">Paid Conversions</button>
+     <button type="button" class="lf-tab" role="tab" data-tab="ai" aria-selected="false">AI checks</button>
+     <button type="button" class="lf-tab" role="tab" data-tab="trials" aria-selected="false">Trials</button>
++    <button type="button" class="lf-tab" role="tab" data-tab="builds" aria-selected="false">Builds</button>
+   </nav>
+ 
+   <div class="lf-controls" id="lf-range" data-draw="range"></div>
+@@ -641,6 +642,21 @@
+     </ul>
+   </details>
+   </div>
++  <div class="lf-tabpane" id="lf-tab-builds" hidden>
++  <section class="lf-card" id="lf-builds-card">
++    <div class="lf-cardhead"><h2>App builds: when each went live and what changed</h2></div>
++    <p class="lf-note">Numbers for each build cover the days it was the App Store version, from its live date to the day before the next build. They ignore the dates picked above. Trial → paid counts finished trials only (industry definition). Funnel data starts Oct 8, so older builds have none.</p>
++    <div class="lf-tablewrap" data-source="build_stats" data-draw="builds-table"></div>
++  </section>
++  <details class="lf-foot" id="lf-builds-notes">
++    <summary>Where this comes from</summary>
++    <ul>
++      <li>Live date: the App Store release date from the App Store version history. 5.0.0 is listed without a date there; Mixpanel shows most parents on it from Dec 1.</li>
++      <li>What changed: the App Store release notes (mostly “bug fixes”), what Chad said, and the screens and events each build first sent to Mixpanel. Changes with no app update (trial length, features switched on from the server) are listed too.</li>
++      <li>The list is kept by hand: ask Claude to add a row when a new build goes live.</li>
++    </ul>
++  </details>
++  </div>
+ </div>
+ 
+ <script>
+@@ -1399,6 +1415,32 @@
+   fn: (trials, daily) => { const p = dash.params(); return [window.lfCohort(trials, daily, p.from || null, p.to || null)]; },
+ });
+ 
++dash.calc('build_stats', {
++  title: 'App builds with their funnel while live',
++  description: 'Each App Store build from its live date to the day before the next one (today for the current build): downloads, trials, paying customers and rates from the daily funnel, and trial to paid counted on finished trials. Changes with no app update get no numbers.',
++  inputs: ['builds', 'daily_usd', 'trials'],
++  fn: (builds, daily, trials) => {
++    const live = builds.filter((b) => b.live && b.version !== 'No app update').map((b) => b.live).sort();
++    const first = daily.reduce((m, r) => (!m || r.date < m ? r.date : m), null);
++    const dayBefore = (iso) => new Date(Date.parse(iso + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
++    return builds.map((b) => {
++      const out = {version: b.version, live: b.live, status: b.status, changes: b.changes, source: b.source, to: null, installs: null, trials: null, paid: null, to_trial: null, trial_to_paid: null, download_to_paid: null};
++      if (!b.live || b.version === 'No app update' || !first) return out;
++      const next = live.find((d) => d > b.live);
++      const to = next ? dayBefore(next) : null;
++      out.to = to;
++      if ((to || '9999') < first) return out;
++      const rows = daily.filter((r) => r.date >= b.live && (!to || r.date <= to));
++      const sum = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
++      out.installs = sum('installs'); out.trials = sum('trials'); out.paid = sum('paid');
++      out.to_trial = out.installs ? out.trials / out.installs : null;
++      out.download_to_paid = out.installs ? out.paid / out.installs : null;
++      out.trial_to_paid = window.lfCohort(trials, daily, b.live, to).cohort_rate;
++      return out;
++    });
++  },
++});
++
+ window.lfAddMonths = (iso, n) => {
+   const d = new Date(iso + 'T00:00:00Z'); const day = d.getUTCDate();
+   d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
+@@ -1843,6 +1885,33 @@
+       : 'Downloads are first opens of the app (all sources, builds 4.0.0 and later) by where the app was first opened. Trials and paid use the parent’s state or province. Meta spend is where Meta showed the ads; it covers Meta only, so there is no cost per trial here. “Other countries” is mostly App Store review and test devices.';
+   });
+ 
++  dash.draw('builds-table', (el) => {
++    el.replaceChildren();
++    const d = dash.data('build_stats');
++    if (d.status !== 'ok' || !d.data) { el.textContent = '—'; return; }
++    const day = (iso) => iso ? F.day(new Date(iso + 'T00:00:00Z')) : '';
++    const cols = [
++      ['Build', (r) => r.version],
++      ['Live', (r) => r.live ? day(r.live) + (r.version === 'No app update' ? '' : (r.to ? ' to ' + day(r.to) : ' to today')) : 'Not live'],
++      ['What changed', (r) => r.changes, 'lf-wrap'],
++      ['Downloads', (r) => r.installs == null ? '—' : F.n(r.installs)],
++      ['Download → trial', (r) => F.pct(r.to_trial)],
++      ['Trial → paid', (r) => r.installs == null ? '—' : r.trial_to_paid == null ? 'Too early' : F.pct(r.trial_to_paid)],
++      ['Paid', (r) => r.paid == null ? '—' : F.n(r.paid)],
++      ['Download → paid', (r) => F.pct(r.download_to_paid)],
++    ];
++    const t = document.createElement('table'); t.className = 'lf-table';
++    const hr = document.createElement('tr');
++    cols.forEach(([h]) => { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
++    const th0 = document.createElement('thead'); th0.appendChild(hr); t.appendChild(th0);
++    const tb = document.createElement('tbody');
++    d.data.forEach((r) => {
++      const tr = document.createElement('tr');
++      cols.forEach(([, f, cls]) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = f(r); tr.appendChild(td); });
++      tb.appendChild(tr);
++    });
++    t.appendChild(tb); el.appendChild(t);
++  });
+   dash.draw('who-table', (el) => {
+     const d = dash.data('who');
+     el.replaceChildren();
+@@ -2497,12 +2566,13 @@
+     document.querySelectorAll('#lf-tab-paid').forEach((p) => { p.hidden = t !== 'paid'; });
+     document.querySelectorAll('#lf-tab-ai').forEach((p) => { p.hidden = t !== 'ai'; });
+     document.querySelectorAll('#lf-tab-trials').forEach((p) => { p.hidden = t !== 'trials'; });
++    document.querySelectorAll('#lf-tab-builds').forEach((p) => { p.hidden = t !== 'builds'; });
+     try { localStorage.setItem(KEY, t); } catch (e) {}
+     window.dispatchEvent(new Event('resize'));
+   };
+   document.querySelectorAll('#lf-tabs .lf-tab').forEach((b) => b.addEventListener('click', () => set(b.dataset.tab)));
+   let t = 'paid';
+-  try { const s = localStorage.getItem(KEY); t = s === 'ai' || s === 'trials' ? s : 'paid'; } catch (e) {}
++  try { const s = localStorage.getItem(KEY); t = s === 'ai' || s === 'trials' || s === 'builds' ? s : 'paid'; } catch (e) {}
+   set(t);
+ })();
+ </script>
+@@ -2549,7 +2619,8 @@
+     const demo_child = (d.demo_child || []).map(([date, group, accounts, trials, paid]) => ({date, group, accounts, trials, paid}));
+     const demo_meta = (d.demo_meta || []).map(([date, age, gender, spend_cad, installs, trials]) => ({date, age, gender, spend_cad, installs, trials}));
+     const demo_region = (d.demo_region || []).map(([date, region, country, downloads, trials, paid, meta_spend_cad]) => ({date, region, country, downloads, trials, paid, meta_spend_cad}));
+-    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials, countries, demo_child, demo_meta, demo_region});
++    const builds = [{"version": "5.1.0", "live": null, "status": "Testing only", "changes": "Not on the App Store yet; seen only on test phones since Dec 3. Sends an AppsFlyer attribution event to Mixpanel for the first time, and more Timeline tracking.", "source": "Mixpanel"}, {"version": "5.0.0", "live": "2026-12-01", "status": "Live", "changes": "Hard paywall: the X on the paywall is gone, so parents can't close it and must subscribe or start the trial to use the app. New Wellness Check (replaces the Regular Checkup) and the Health Timeline (Timeline taps aren't reaching Mixpanel yet).", "source": "Chad, Mixpanel"}, {"version": "4.1.0", "live": "2026-11-08", "status": "Replaced", "changes": "Early adopter reward screen removed from onboarding. Sick episode follow-up check-ins after a LIA triage start.", "source": "Mixpanel"}, {"version": "No app update", "live": "2026-10-31", "status": "Server change", "changes": "Lung Check switched on.", "source": "Chad"}, {"version": "No app update", "live": "2026-10-22", "status": "Store change", "changes": "Free trial cut from 14 days to 7 days, annual plan only.", "source": "Chad"}, {"version": "4.0.0", "live": "2026-10-09", "status": "Replaced", "changes": "Paywall launched (hero screen, then plan screen), with subscriptions and the annual free trial through RevenueCat; parents could still close it with the X. Strep follow-up after a Throat Check.", "source": "Mixpanel, App Store"}, {"version": "3.4.0", "live": "2026-09-07", "status": "Replaced", "changes": "Shorter onboarding: the Bloom greeting, the personal assistant screen and onboarding step 9 are gone.", "source": "Mixpanel"}, {"version": "3.3.1", "live": "2026-08-10", "status": "Replaced", "changes": "Fix release. First triage feedback banner after a LIA chat (a few parents).", "source": "Mixpanel, App Store"}, {"version": "3.3.0", "live": "2026-07-13", "status": "Replaced", "changes": "Push notifications: a notification permission step in onboarding and push tracking. Onboarding review and thank-you screens. LIA chat completion tracked.", "source": "Mixpanel"}, {"version": "3.2.0", "live": "2026-06-13", "status": "Replaced", "changes": "Bloom launched (greeting, 3-step intro, daily cards, Bloom tile). Skin Check. Regular Checkup banner. In-app rating prompt. New onboarding screens: early adopter reward and personal assistant.", "source": "Mixpanel"}, {"version": "3.1.0", "live": "2026-05-15", "status": "Replaced", "changes": "Bug fixes and performance improvements (App Store note). No new screens or events in Mixpanel.", "source": "App Store, Mixpanel"}, {"version": "3.0.2", "live": "2026-04-15", "status": "Replaced", "changes": "Bug fixes and performance improvements (App Store note).", "source": "App Store"}, {"version": "3.0.1", "live": "2026-03-18", "status": "Replaced", "changes": "Fixed Google Sign-In and improved stability (App Store note).", "source": "App Store"}, {"version": "3.0.0", "live": "2026-03-12", "status": "Replaced", "changes": "New modern design (App Store note).", "source": "App Store"}];
++    dash.__load({daily, paywall, ads, plans, fx, subs, aichecks, trials, countries, demo_child, demo_meta, demo_region, builds});
+   }
+   async function tryPw(pw, remember) {
+     try {
