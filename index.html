@@ -308,7 +308,6 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
     <h2>Funnel, all sources</h2>
     <p class="lf-note">Each step shows its count and the share that made it from the step before. “Reached paywall” counts new users who saw the paywall within a day of first opening the app.</p>
     <div class="lf-funnel" data-source="funnel" data-draw="funnel"></div>
-    <p class="lf-note" id="lf-notif" data-source="notif" data-draw="notif-line">—</p>
   </section>
 
   <section class="lf-card" id="lf-source-card">
@@ -580,6 +579,8 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
   <section class="lf-card">
     <h2>Push notifications</h2>
     <p class="lf-note">The parent’s answer to the iPhone notifications prompt by the end of the trial. Without permission, no push can bring them back during the trial.</p>
+    <p class="lf-note" id="lf-notif" data-source="notif" data-draw="notif-line">—</p>
+    <h3 class="lf-sub">Trials, by their answer</h3>
     <div class="lf-tablewrap">
     <table class="lf-table">
       <thead><tr><th>Notifications</th><th>Trials</th><th>Share</th><th>Cancelled within 48 hours</th><th>Paid</th></tr></thead>
