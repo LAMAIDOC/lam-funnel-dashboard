@@ -1,0 +1,41 @@
+--- /home/claude/pub/p.html	2026-12-29 18:10:51.658190343 -0500
++++ pub4.html	2026-12-30 05:53:04.094727649 -0500
+@@ -579,7 +579,14 @@
+   <section class="lf-card">
+     <h2>Push notifications</h2>
+     <p class="lf-note">The parent’s answer to the iPhone notifications prompt by the end of the trial. Without permission, no push can bring them back during the trial.</p>
+-    <p class="lf-note" id="lf-notif" data-source="notif" data-draw="notif-line">—</p>
++    <h3 class="lf-sub">All new parents in onboarding (5.1.0 on)</h3>
++    <div class="lf-tablewrap">
++    <table class="lf-table" id="lf-notif">
++      <thead><tr><th>Notifications prompt</th><th>Parents</th><th>Share</th></tr></thead>
++      <tbody data-source="notif" data-draw="notif-rows"></tbody>
++    </table>
++    </div>
++    <p class="lf-note">Every new parent who answered the iPhone notifications prompt in the chosen dates, trial or not. Answers can include the prompt elsewhere in the app.</p>
+     <h3 class="lf-sub">Trials, by their answer</h3>
+     <div class="lf-tablewrap">
+     <table class="lf-table">
+@@ -1699,13 +1706,15 @@
+     },
+   });
+ 
+-  dash.draw('notif-line', (el) => {
+-    const k = row0('notif');
+-    if (!k) { put(el, null); return; }
+-    const head = 'Notification screen (5.1.0 on, after the paywall hero, before the plans): ';
+-    if (!k.tracked) { el.textContent = head + 'not in the data yet; it fills in from the next refresh.'; return; }
+-    const ans = (k.allowed || 0) + (k.denied || 0);
+-    el.textContent = head + 'seen by ' + F.n(k.seen) + ' new parents. ' + F.n(k.allowed) + ' allowed notifications, ' + F.n(k.denied) + ' said no' + (ans ? ' (' + F.pct0(k.allowed / ans) + ' allowed)' : '') + '. Mixpanel can’t yet link this screen to the paywall for the same parent, so how many leave at this screen can’t be measured.';
++  dash.draw('notif-rows', (tb) => {
++    const k = row0('notif'); tb.replaceChildren();
++    if (!k) return;
++    if (!k.tracked) { trEmpty(tb, 3, 'Not in the data yet.'); return; }
++    const al = k.allowed || 0, dn = k.denied || 0, n = al + dn;
++    if (!n) { trEmpty(tb, 3, 'No answers in these dates.'); return; }
++    tdRow(tb, ['Allowed', F.n(al), F.pct(al / n)]);
++    tdRow(tb, ['Said no', F.n(dn), F.pct(dn / n)]);
++    tdRow(tb, ['Answered', F.n(n), F.pct(1)]);
+   });
+   dash.draw('funnel', (el) => {
+     const d = dash.data('funnel');
