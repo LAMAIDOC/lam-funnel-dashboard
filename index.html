@@ -1449,12 +1449,17 @@ window.lfCohort = (trials, daily, from, to, subs) => {
   const conv = trials.filter((r) => r.status === 'paid' && inR(new Date((r.ts + r.days * 86400) * 1000).toISOString().slice(0, 10))).length;
   const refunded = (subs || []).filter((r) => r.status === 'refunded' && inR(r.first_paid)).length;
   const paid = Math.max(0, daily.filter((r) => inR(r.date)).reduce((a, r) => a + (Number(r.paid) || 0), 0) - refunded);
-  return {started: rows.length, settled, waiting, paid_trials, cohort_rate: settled ? paid_trials / settled : null, paid, from_trial: Math.min(paid, conv), direct: Math.max(0, paid - conv)};
+  // Split kept (not refunded) first payments by whether the subscription began as a free trial (same scrambled id in both lists).
+  const tids = new Set(trials.map((r) => r.id));
+  const kept = (subs || []).filter((r) => r.status !== 'refunded' && inR(r.first_paid));
+  const from_trial = kept.length ? kept.filter((r) => tids.has(r.id)).length : Math.min(paid, conv);
+  const direct = kept.length ? kept.length - from_trial : Math.max(0, paid - conv);
+  return {started: rows.length, settled, waiting, paid_trials, cohort_rate: settled ? paid_trials / settled : null, paid, from_trial, direct};
 };
 
 dash.calc('cohort', {
   title: 'Trial → paid (cohort) and direct purchases, in the chosen dates',
-  description: 'Industry definition: trials started in the dates that have finished (not still in trial or in Apple’s payment retry), and the share of them that paid. Direct purchases: first payments in the dates minus trials that converted in the dates (conversion day = trial start plus trial length).',
+  description: 'Industry definition: trials started in the dates that have finished (not still in trial or in Apple’s payment retry), and the share of them that paid. Direct purchases: first payments in the dates, not refunded, that did not start as a free trial; the rest are paid after a trial (matched by subscription id).',
   inputs: ['trials_net', 'daily_usd', 'subs'],
   fn: (trials, daily, subs) => { const p = dash.params(); return [window.lfCohort(trials, daily, p.from || null, p.to || null, subs)]; },
 });
