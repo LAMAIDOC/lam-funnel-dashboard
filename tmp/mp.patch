@@ -1,0 +1,36 @@
+--- /home/claude/pub/s.html	2026-12-31 14:47:17.086396769 -0500
++++ pub7.html	2026-12-31 14:51:46.870338526 -0500
+@@ -168,14 +168,14 @@
+   <section class="lf-kpis" id="lf-kpis">
+     <div class="lf-card lf-kpi" id="kpi-downloads"><div class="lf-label">Downloads</div><div class="lf-val" data-source="kpis" data-field="installs" data-row="0" data-draw="k-installs">—</div><div class="lf-hint">All sources</div></div>
+     <div class="lf-card lf-kpi" id="kpi-trials"><div class="lf-label">Free trials started</div><div class="lf-val" data-source="kpis" data-field="trials" data-row="0" data-draw="k-trials">—</div><div class="lf-hint"><span data-source="kpis" data-field="install_to_trial" data-row="0" data-draw="k-i2t">—</span> of downloads</div></div>
+-    <div class="lf-card lf-kpi" id="kpi-paid"><div class="lf-label">Paying customers</div><div class="lf-val" data-source="kpis" data-field="paid" data-row="0" data-draw="k-paid">—</div><div class="lf-hint"><span data-source="kpis" data-field="download_to_paid" data-row="0" data-draw="k-d2p">—</span> of downloads · <span data-source="kpis" data-field="refunded_paid" data-row="0" data-draw="k-paid-ref">—</span> refunded, left out</div></div>
++    <div class="lf-card lf-kpi" id="kpi-paid"><div class="lf-label">Paying customers</div><div class="lf-val" data-source="kpis" data-field="paid" data-row="0" data-draw="k-paid">—</div><div class="lf-hint"><span data-source="kpis" data-field="download_to_paid" data-row="0" data-draw="k-d2p">—</span> of downloads · <span data-source="kpis" data-field="refunded_paid" data-row="0" data-draw="k-paid-ref">—</span> refunded, left out · Meta ads <span data-source="kpis" data-field="meta_paid" data-row="0" data-draw="k-paid-meta">—</span> (before refunds)</div></div>
+     <div class="lf-card lf-kpi" id="kpi-arpp"><div class="lf-label">Avg revenue per paid (USD)</div><div class="lf-val" data-source="unit_econ" data-field="avg_first_usd" data-row="0" data-draw="k-arpp">—</div><div class="lf-hint">Annual <span data-source="unit_econ" data-field="annual_first_usd" data-row="0" data-draw="k-arpp-a">—</span> · Monthly <span data-source="unit_econ" data-field="monthly_first_usd" data-row="0" data-draw="k-arpp-m">—</span> · Lifetime <span data-source="unit_econ" data-field="lifetime_first_usd" data-row="0" data-draw="k-arpp-l">—</span></div></div>
+     <div class="lf-card lf-kpi" id="kpi-revenue"><div class="lf-label">Total revenue (USD)</div><div class="lf-val" data-source="kpis" data-field="revenue_usd" data-row="0" data-draw="k-rev">—</div><div class="lf-hint">After refunds, before Apple’s cut</div></div>
+     <div class="lf-card lf-kpi" id="kpi-spend"><div class="lf-label">Ad spend (USD)</div><div class="lf-val" data-source="kpis" data-field="spend_usd" data-row="0" data-draw="k-spend">—</div><div class="lf-hint" data-draw="k-spend-hint">Meta and Google Ads</div></div>
+     <div class="lf-card lf-kpi" id="kpi-cpi"><div class="lf-label">Cost per download (USD)</div><div class="lf-val" data-source="kpis" data-field="cost_per_install_usd" data-row="0" data-draw="k-cpi">—</div><div class="lf-hint" data-draw="k-cpi-hint">Ad spend ÷ downloads from ads</div></div>
+     <div class="lf-card lf-kpi" id="kpi-rpd"><div class="lf-label">Revenue per download (USD)</div><div class="lf-val" data-source="unit_econ" data-field="rev_per_download_usd" data-row="0" data-draw="k-rpd">—</div><div class="lf-hint">Costs <span data-source="kpis" data-field="cost_per_install_usd" data-row="0" data-draw="k-rpd-c">—</span> to get</div></div>
+     <div class="lf-card lf-kpi" id="kpi-cpt"><div class="lf-label">Meta cost per trial (USD)</div><div class="lf-val" data-source="kpis" data-field="cost_per_trial_usd" data-row="0" data-draw="k-cpt">—</div><div class="lf-hint">Spend ÷ Meta trials</div></div>
+-    <div class="lf-card lf-kpi" id="kpi-cpp"><div class="lf-label">Meta cost per paid (USD)</div><div class="lf-val" data-source="kpis" data-field="cost_per_paid_usd" data-row="0" data-draw="k-cpp">—</div><div class="lf-hint">Spend ÷ Meta paying customers, before refunds</div></div>
++    <div class="lf-card lf-kpi" id="kpi-cpp"><div class="lf-label">Meta cost per paid (USD)</div><div class="lf-val" data-source="kpis" data-field="cost_per_paid_usd" data-row="0" data-draw="k-cpp">—</div><div class="lf-hint" data-source="kpis" data-field="cost_per_paid_usd" data-row="0" data-draw="k-cpp-h">Spend ÷ Meta paying customers, before refunds</div></div>
+     <div class="lf-card lf-kpi" id="kpi-direct"><div class="lf-label">Direct purchases (no trial)</div><div class="lf-val" data-source="cohort" data-field="direct" data-row="0" data-draw="k-dir">—</div><div class="lf-hint"><span data-source="cohort" data-field="from_trial" data-row="0" data-draw="k-dir-t">—</span> paid after a trial</div></div>
+   </section>
+ 
+@@ -793,6 +793,7 @@
+       google_cpi_usd: google_spend != null && google.installs ? google_spend / google.installs : null,
+       cost_per_trial_usd: meta_spend != null && meta.trials ? meta_spend / meta.trials : null,
+       cost_per_paid_usd: meta_spend != null && meta.paid ? meta_spend / meta.paid : null,
++      meta_paid: meta.paid || 0,
+     }];
+   },
+ });
+@@ -1636,6 +1637,8 @@
+   dash.draw('k-trials', (el) => { const k = row0('kpis'); put(el, k ? F.n(k.trials) : null); });
+   dash.draw('k-i2t', (el) => { const k = row0('kpis'); put(el, k ? F.pct(k.install_to_trial) : null); });
+   dash.draw('k-paid', (el) => { const k = row0('kpis'); put(el, k ? F.n(k.paid) : null); });
++  dash.draw('k-paid-meta', (el) => { const k = row0('kpis'); put(el, k ? F.n(k.meta_paid) : null); });
++  dash.draw('k-cpp-h', (el) => { const k = row0('kpis'); el.textContent = k && k.meta_spend_usd != null ? 'Meta spend ' + F.usd0(k.meta_spend_usd) + ' ÷ ' + F.n(k.meta_paid) + ' Meta paying customers, before refunds' : 'Spend ÷ Meta paying customers, before refunds'; });
+   dash.draw('k-paid-ref', (el) => { const k = row0('kpis'); put(el, k ? F.n(k.refunded_paid) : null); });
+   dash.draw('k-arpp', (el) => { const u = row0('unit_econ'); put(el, u ? F.usd(u.avg_first_usd) : null); });
+   dash.draw('k-arpp-a', (el) => { const u = row0('unit_econ'); put(el, u ? F.usd0(u.annual_first_usd) : null); });
