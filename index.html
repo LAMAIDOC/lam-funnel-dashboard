@@ -624,10 +624,11 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
 
   <section class="lf-card">
     <h2>Where the time went</h2>
-    <p class="lf-note">Minutes per parent on each part of the app. Mixpanel gives screen time by the hour, so “first hour” can include up to an hour more. The paywall itself records no screen time.</p>
+    <p class="lf-note">Per part of the app, for trials whose activity is visible. Opened = had the screen open. Did something = tapped into a check, started a LIA chat, logged a tracker entry, tapped a Bloom card or tapped in the Timeline. Minutes are averages per parent. Mixpanel gives screen time by the hour, so “first hour” can include up to an hour more. The paywall itself records no screen time.</p>
+    <p class="lf-note">Did something can be higher than opened: the app does not record screen time on every visit. LIA “started a chat” fires when the chat screen opens, so opened and did something are close. Health Timeline arrived Dec 1, 2026 and its taps are recorded from Dec 22, 2026; Timeline screen time was counted under other screens until Jan 2, 2027.</p>
     <div class="lf-tablewrap">
     <table class="lf-table">
-      <thead><tr><th>Part of the app</th><th>Used in the first hour</th><th>Minutes, first hour</th><th>Minutes, first 24 hours</th><th>First 24 h: got a successful check</th><th>First 24 h: didn’t</th></tr></thead>
+      <thead><tr><th>Part of the app</th><th>Opened, first 24 h</th><th>Did something, first 24 h</th><th>Times each, for those who did</th><th>Minutes, first hour</th><th>Minutes, first 24 hours</th><th>First 24 h: got a successful check</th><th>First 24 h: didn’t</th></tr></thead>
       <tbody data-draw="tr-screens"></tbody>
     </table>
     </div>
@@ -949,8 +950,10 @@ window.lfTrGroups = [
   ['never', 'Didn’t try a check', 'lf-status-flat'],
   [null, 'Activity not visible', 'lf-status-flat'],
 ];
-window.lfTrScreens = ['LIA', 'Checks', 'Trackers', 'Bloom', 'Home', 'Onboarding', 'Other'];
-window.lfTrScreenLabel = {LIA: 'LIA chat', Checks: 'AI checks', Trackers: 'Trackers', Bloom: 'Bloom', Home: 'Home', Onboarding: 'Onboarding & sign-up', Other: 'Profile & settings'};
+window.lfTrScreens = ['LIA', 'Checks', 'Trackers', 'Bloom', 'Home', 'Onboarding', 'Other', 'Timeline'];
+window.lfTrShowOrder = ['Checks', 'LIA', 'Trackers', 'Bloom', 'Timeline', 'Home', 'Onboarding', 'Other'];
+window.lfTrAct = {LIA: ['lia', 'chats'], Checks: ['tries', 'taps'], Trackers: ['trackers', 'entries'], Bloom: ['bloom', 'taps'], Timeline: ['timeline', 'taps']};
+window.lfTrScreenLabel = {LIA: 'LIA chat', Checks: 'AI checks', Trackers: 'Trackers', Bloom: 'Bloom', Home: 'Home', Onboarding: 'Onboarding & sign-up', Other: 'Other screens (profile, settings)', Timeline: 'Health Timeline'};
 window.lfTrDay0 = {3: 0.554, 7: 0.398, 14: 0.357, 30: 0.311};
 window.lfTrBuckets = [['Within 1 hour', 0, 1], ['1–24 hours', 1, 24], ['24–48 hours', 24, 48], ['Day 3 to 7', 48, 168], ['After day 7', 168, 1e9]];
 window.lfTrNow = () => Date.now() / 1000;
@@ -1050,15 +1053,20 @@ dash.calc('tr_groups', {
 
 dash.calc('tr_screens', {
   title: 'Minutes per part of the app, first hour and first 24 hours',
-  description: 'Visible trials only: share using each part in the first hour, average minutes in the first hour and 24 hours, and 24-hour average for parents with and without a successful check.',
+  description: 'Visible trials only: per part of the app, how many parents opened it and how many did something there in the first 24 hours, how many times on average for those who did, average minutes in the first hour and 24 hours, and 24-hour minutes for parents with and without a successful check.',
   inputs: ['tr_rows'],
   fn: (rows) => {
     const seen = rows.filter((r) => r.seen);
     const ok = seen.filter((r) => r.group === 'success');
     const no = seen.filter((r) => r.group !== 'success');
     const avg = (a, k, i) => a.length ? d3.sum(a, (r) => (r[k] || [])[i] || 0) / a.length : null;
-    return window.lfTrScreens.map((s, i) => ({part: s, used1: seen.length ? seen.filter((r) => ((r.m1 || [])[i] || 0) > 0).length / seen.length : null,
-      m1: avg(seen, 'm1', i), m24: avg(seen, 'm24', i), m24_ok: avg(ok, 'm24', i), m24_no: avg(no, 'm24', i)}));
+    return window.lfTrShowOrder.map((s) => {
+      const i = window.lfTrScreens.indexOf(s), act = window.lfTrAct[s];
+      const did = act ? seen.filter((r) => (r[act[0]] || 0) > 0) : null;
+      return {part: s, n: seen.length, opened: seen.filter((r) => ((r.m24 || [])[i] || 0) > 0).length,
+        did: did ? did.length : null, per: did && did.length ? d3.sum(did, (r) => r[act[0]]) / did.length : null, unit: act ? act[1] : '',
+        m1: avg(seen, 'm1', i), m24: avg(seen, 'm24', i), m24_ok: avg(ok, 'm24', i), m24_no: avg(no, 'm24', i)};
+    });
   },
 });
 
@@ -2318,7 +2326,8 @@ dash.calc('daily_chart', {
   dash.draw('tr-screens', (tb) => {
     const d = dash.data('tr_screens'); tb.replaceChildren();
     if (d.status !== 'ok' || !d.data) return;
-    d.data.forEach((r) => tdRow(tb, [window.lfTrScreenLabel[r.part] || r.part, r.used1 == null ? '—' : F.pct(r.used1), trM(r.m1), trM(r.m24), trM(r.m24_ok), trM(r.m24_no)]));
+    const xo = (a, n) => n ? F.n(a) + ' of ' + F.n(n) + ' (' + F.pct0(a / n) + ')' : '—';
+    d.data.forEach((r) => tdRow(tb, [window.lfTrScreenLabel[r.part] || r.part, xo(r.opened, r.n), r.did == null ? '—' : xo(r.did, r.n), r.per == null ? '—' : d3.format('.1f')(r.per) + ' ' + r.unit, trM(r.m1), trM(r.m24), trM(r.m24_ok), trM(r.m24_no)]));
   });
   const trHasLinks = () => { const d = dash.data('trials'); return d.status === 'ok' && d.data.some((r) => r.url); };
   dash.draw('tr-list-note', (el) => {
@@ -2346,6 +2355,7 @@ dash.calc('daily_chart', {
         if (r.lia) bits.push(r.lia + ' LIA chats');
         if (r.trackers) bits.push(r.trackers + ' tracker entries');
         if (r.bloom) bits.push(r.bloom + ' Bloom taps');
+        if (r.timeline) bits.push(r.timeline + ' Timeline taps');
         if (r.paywall) bits.push(r.paywall + ' paywall views');
         did = bits.join(' · ') || 'Nothing recorded';
         const m = r.m24 || []; let bi = -1, bv = 0;
