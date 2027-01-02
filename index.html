@@ -625,10 +625,10 @@ body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(-
   <section class="lf-card">
     <h2>Where the time went</h2>
     <p class="lf-note">Per part of the app, for trials whose activity is visible. Opened = had the screen open. Did something = tapped into a check, started a LIA chat, logged a tracker entry, tapped a Bloom card or tapped in the Timeline. Minutes are averages per parent. Mixpanel gives screen time by the hour, so “first hour” can include up to an hour more. The paywall itself records no screen time.</p>
-    <p class="lf-note">Did something can be higher than opened: the app does not record screen time on every visit. LIA “started a chat” fires when the chat screen opens, so opened and did something are close. Health Timeline arrived Dec 1, 2026 and its taps are recorded from Dec 22, 2026; Timeline screen time was counted under other screens until Jan 2, 2027.</p>
+    <p class="lf-note">Paid columns: of trials that have finished (not still in the trial or in a billing retry), how many paid, split by whether the parent did something in that part of the app; refunded payments count as not paid. First 24 h gives everyone the same time, so it is the fairer comparison; whole trial favours parents who stayed longer, so its gaps look bigger than they are. Whole trial is known from trials started Dec 4, 2026 on. These show what goes with paying, not what causes it, and the numbers are small. Did something can be higher than opened: the app does not record screen time on every visit. LIA “started a chat” fires when the chat screen opens, so opened and did something are close. Health Timeline arrived Dec 1, 2026 and its taps are recorded from Dec 22, 2026; Timeline screen time was counted under other screens until Jan 2, 2027.</p>
     <div class="lf-tablewrap">
     <table class="lf-table">
-      <thead><tr><th>Part of the app</th><th>Opened, first 24 h</th><th>Did something, first 24 h</th><th>Times each, for those who did</th><th>Minutes, first hour</th><th>Minutes, first 24 hours</th><th>First 24 h: got a successful check</th><th>First 24 h: didn’t</th></tr></thead>
+      <thead><tr><th>Part of the app</th><th>Opened, first 24 h</th><th>Did something, first 24 h</th><th>Times each, for those who did</th><th>Paid: did it, first 24 h</th><th>Paid: didn’t, first 24 h</th><th>Paid: did it, whole trial</th><th>Paid: didn’t, whole trial</th><th>Minutes, first hour</th><th>Minutes, first 24 hours</th><th>First 24 h: got a successful check</th><th>First 24 h: didn’t</th></tr></thead>
       <tbody data-draw="tr-screens"></tbody>
     </table>
     </div>
@@ -953,6 +953,7 @@ window.lfTrGroups = [
 window.lfTrScreens = ['LIA', 'Checks', 'Trackers', 'Bloom', 'Home', 'Onboarding', 'Other', 'Timeline'];
 window.lfTrShowOrder = ['Checks', 'LIA', 'Trackers', 'Bloom', 'Timeline', 'Home', 'Onboarding', 'Other'];
 window.lfTrAct = {LIA: ['lia', 'chats'], Checks: ['tries', 'taps'], Trackers: ['trackers', 'entries'], Bloom: ['bloom', 'taps'], Timeline: ['timeline', 'taps']};
+window.lfTrWholeIdx = {Checks: 0, LIA: 1, Trackers: 2, Bloom: 3, Timeline: 4};
 window.lfTrScreenLabel = {LIA: 'LIA chat', Checks: 'AI checks', Trackers: 'Trackers', Bloom: 'Bloom', Home: 'Home', Onboarding: 'Onboarding & sign-up', Other: 'Other screens (profile, settings)', Timeline: 'Health Timeline'};
 window.lfTrDay0 = {3: 0.554, 7: 0.398, 14: 0.357, 30: 0.311};
 window.lfTrBuckets = [['Within 1 hour', 0, 1], ['1–24 hours', 1, 24], ['24–48 hours', 24, 48], ['Day 3 to 7', 48, 168], ['After day 7', 168, 1e9]];
@@ -1053,7 +1054,7 @@ dash.calc('tr_groups', {
 
 dash.calc('tr_screens', {
   title: 'Minutes per part of the app, first hour and first 24 hours',
-  description: 'Visible trials only: per part of the app, how many parents opened it and how many did something there in the first 24 hours, how many times on average for those who did, average minutes in the first hour and 24 hours, and 24-hour minutes for parents with and without a successful check.',
+  description: 'Visible trials only: per part of the app, how many parents opened it and how many did something there in the first 24 hours, how many times on average for those who did, average minutes in the first hour and 24 hours, paid among finished trials for those who did and didn’t (first 24 hours and whole trial), and 24-hour minutes for parents with and without a successful check.',
   inputs: ['tr_rows'],
   fn: (rows) => {
     const seen = rows.filter((r) => r.seen);
@@ -1063,7 +1064,14 @@ dash.calc('tr_screens', {
     return window.lfTrShowOrder.map((s) => {
       const i = window.lfTrScreens.indexOf(s), act = window.lfTrAct[s];
       const did = act ? seen.filter((r) => (r[act[0]] || 0) > 0) : null;
-      return {part: s, n: seen.length, opened: seen.filter((r) => ((r.m24 || [])[i] || 0) > 0).length,
+      // Paid columns: finished trials only (not in trial, not in billing retry); refunded counts as not paid.
+      const fin = seen.filter((r) => !['in_trial', 'retrying'].includes(window.lfTrStatus(r)));
+      const isPaid = (r) => window.lfTrStatus(r) === 'paid';
+      const split = (a, test) => { const y = a.filter(test), n2 = a.filter((r) => !test(r)); return {yn: y.length, yp: y.filter(isPaid).length, nn: n2.length, np: n2.filter(isPaid).length}; };
+      const p24 = act ? split(fin, (r) => (r[act[0]] || 0) > 0) : null;
+      const wi = window.lfTrWholeIdx[s];
+      const pw = act ? split(fin.filter((r) => Array.isArray(r.w)), (r) => (r.w[wi] || 0) > 0) : null;
+      return {part: s, n: seen.length, opened: seen.filter((r) => ((r.m24 || [])[i] || 0) > 0).length, p24, pw,
         did: did ? did.length : null, per: did && did.length ? d3.sum(did, (r) => r[act[0]]) / did.length : null, unit: act ? act[1] : '',
         m1: avg(seen, 'm1', i), m24: avg(seen, 'm24', i), m24_ok: avg(ok, 'm24', i), m24_no: avg(no, 'm24', i)};
     });
@@ -2327,7 +2335,7 @@ dash.calc('daily_chart', {
     const d = dash.data('tr_screens'); tb.replaceChildren();
     if (d.status !== 'ok' || !d.data) return;
     const xo = (a, n) => n ? F.n(a) + ' of ' + F.n(n) + ' (' + F.pct0(a / n) + ')' : '—';
-    d.data.forEach((r) => tdRow(tb, [window.lfTrScreenLabel[r.part] || r.part, xo(r.opened, r.n), r.did == null ? '—' : xo(r.did, r.n), r.per == null ? '—' : d3.format('.1f')(r.per) + ' ' + r.unit, trM(r.m1), trM(r.m24), trM(r.m24_ok), trM(r.m24_no)]));
+    d.data.forEach((r) => tdRow(tb, [window.lfTrScreenLabel[r.part] || r.part, xo(r.opened, r.n), r.did == null ? '—' : xo(r.did, r.n), r.per == null ? '—' : d3.format('.1f')(r.per) + ' ' + r.unit, r.p24 ? xo(r.p24.yp, r.p24.yn) : '—', r.p24 ? xo(r.p24.np, r.p24.nn) : '—', r.pw ? xo(r.pw.yp, r.pw.yn) : '—', r.pw ? xo(r.pw.np, r.pw.nn) : '—', trM(r.m1), trM(r.m24), trM(r.m24_ok), trM(r.m24_no)]));
   });
   const trHasLinks = () => { const d = dash.data('trials'); return d.status === 'ok' && d.data.some((r) => r.url); };
   dash.draw('tr-list-note', (el) => {
